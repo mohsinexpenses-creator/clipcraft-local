@@ -31,7 +31,11 @@ import { buildSpeakerTimeline } from '../worker/asd/speaker';
 import { buildSinglePlan, cameraExpressions, formatCameraFaceLog } from '../worker/layout';
 import { faceBoxInsideWindow } from '../worker/camera-lock';
 import type { AsdResult } from '../worker/asd/index';
-import { cameraDebugPositionAt, cameraDebugRole } from '../lib/camera-debug';
+import {
+  cameraDebugPositionAt,
+  cameraDebugRole,
+  nearestCameraDebugFace,
+} from '../lib/camera-debug';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -61,6 +65,19 @@ test('face debug labels a null speaker window unknown, not listener', () => {
   assert.equal(cameraDebugRole(1, 2, speakerIds), 'Listener');
   assert.equal(cameraDebugRole(2, 2, speakerIds), 'Speaker');
   assert.equal(cameraDebugRole(3, null, speakerIds), 'Other');
+});
+
+test('face debug never reuses a previous-shot detection across a cut', () => {
+  const track = {
+    points: [
+      { t: 48.45, cx: 714, cy: 379, w: 163 },
+      { t: 48.705, cx: 726, cy: 380, w: 160 },
+    ],
+  };
+
+  assert.equal(nearestCameraDebugFace(track, 48.55, [48.578])?.t, 48.45);
+  assert.equal(nearestCameraDebugFace(track, 48.8, [48.578])?.t, 48.705);
+  assert.equal(nearestCameraDebugFace({ points: [track.points[0]] }, 48.8, [48.578]), null);
 });
 
 interface Sight {

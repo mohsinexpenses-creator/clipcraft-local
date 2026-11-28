@@ -79,6 +79,67 @@ test('single visible person is always the active speaker', () => {
   assert.ok(segments.every((s) => s.trackId === 1), JSON.stringify(segments));
 });
 
+test('one globally live face stays selected when local motion falls below the window floor', () => {
+  const voice = new Array(DURATION * FPS).fill(0.8);
+  const track = makeTrack(7, {
+    cx: 900,
+    w: 240,
+    motion: (i) => (i >= 40 && i < 44 ? 0.04 : 0.005),
+  });
+  const { segments } = buildSpeakerTimeline({
+    duration: DURATION,
+    fps: FPS,
+    voice,
+    tracks: [track],
+    frameWidth: FRAME_WIDTH,
+  });
+
+  assert.ok(segments.every((segment) => segment.trackId === 7), JSON.stringify(segments));
+});
+
+test('a sole motionless face is not promoted to live speaker', () => {
+  const voice = new Array(DURATION * FPS).fill(0.8);
+  const poster = makeTrack(8, { cx: 900, w: 240, motion: () => 0.005 });
+  const { segments } = buildSpeakerTimeline({
+    duration: DURATION,
+    fps: FPS,
+    voice,
+    tracks: [poster],
+    frameWidth: FRAME_WIDTH,
+  });
+
+  assert.ok(segments.every((segment) => segment.trackId === null), JSON.stringify(segments));
+});
+
+test('speaker evidence after a shot cut ignores faces visible only in the prior shot', () => {
+  const voice = new Array(DURATION * FPS).fill(0.8);
+  const beforeCut = makeTrack(3, { cx: 500, w: 240, motion: () => 0.04 });
+  beforeCut.points = beforeCut.points.filter((point) => point.t < 4);
+  beforeCut.visibleTime = beforeCut.points.at(-1)!.t - beforeCut.points[0].t;
+  beforeCut.lastT = beforeCut.points.at(-1)!.t;
+
+  const afterCut = makeTrack(4, {
+    cx: 1400,
+    w: 240,
+    motion: (i) => (i >= 32 && i < 36 ? 0.04 : 0.005),
+  });
+  afterCut.points = afterCut.points.filter((point) => point.t >= 4);
+  afterCut.visibleTime = afterCut.points.at(-1)!.t - afterCut.points[0].t;
+  afterCut.lastT = afterCut.points.at(-1)!.t;
+
+  const { segments } = buildSpeakerTimeline({
+    duration: DURATION,
+    fps: FPS,
+    voice,
+    tracks: [beforeCut, afterCut],
+    frameWidth: FRAME_WIDTH,
+    shotCuts: [4],
+  });
+
+  const afterCutStart = segments.find((segment) => segment.t0 >= 4 && segment.t0 < 5);
+  assert.equal(afterCutStart?.trackId, 4, JSON.stringify(segments));
+});
+
 test('audio-correlated face motion picks the talking speaker, then follows the change', () => {
   const voice = patternVoice();
   // A moves WITH the voice in the first half; B does in the second half.

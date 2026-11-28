@@ -1,66 +1,34 @@
-import type { CameraDebugData } from "./types";
+import type { CameraDebugData, CameraDebugTrack, CameraDebugTrackPoint } from "./types";
+import { cameraPositionAt } from "../worker/camera-lock";
 
 type CameraPath = CameraDebugData["camera"];
-type CameraEvent =
-  | { kind: "cut"; t: number; x: number; y: number }
-  | { kind: "move"; t: number; duration: number; x: number; y: number };
-
-function smoothstep(value: number): number {
-  const u = Math.max(0, Math.min(1, value));
-  return u * u * (3 - 2 * u);
-}
 
 export function cameraDebugPositionAt(
   camera: CameraPath,
   t: number,
 ): { x: number; y: number } {
-  let base = { x: camera.x0, y: camera.y0 };
-  let activeMove: {
-    t: number;
-    duration: number;
-    from: { x: number; y: number };
-    to: { x: number; y: number };
-  } | null = null;
-  const events: CameraEvent[] = [
-    ...camera.cuts.map((cut) => ({ kind: "cut" as const, ...cut })),
-    ...camera.moves.map((move) => ({ kind: "move" as const, ...move })),
-  ].sort((a, b) => a.t - b.t || (a.kind === "cut" ? 1 : -1));
+  return cameraPositionAt(camera, t);
+}
 
-  const positionDuringMove = (move: NonNullable<typeof activeMove>, at: number) => {
-    const progress = smoothstep((at - move.t) / move.duration);
-    return {
-      x: move.from.x + (move.to.x - move.from.x) * progress,
-      y: move.from.y + (move.to.y - move.from.y) * progress,
-    };
-  };
-
-  for (const event of events) {
-    if (event.t > t + 1e-6) {
-      return activeMove && t < activeMove.t + activeMove.duration
-        ? positionDuringMove(activeMove, t)
-        : activeMove?.to ?? base;
-    }
-
-    if (activeMove) {
-      base = positionDuringMove(activeMove, event.t);
-      activeMove = null;
-    }
-
-    if (event.kind === "cut") {
-      base = { x: event.x, y: event.y };
-    } else {
-      activeMove = {
-        t: event.t,
-        duration: event.duration,
-        from: base,
-        to: { x: event.x, y: event.y },
-      };
-    }
+export function nearestCameraDebugFace(
+  track: Pick<CameraDebugTrack, "points">,
+  t: number,
+  shotCuts: number[],
+): CameraDebugTrackPoint | null {
+  let nearest: CameraDebugTrackPoint | null = null;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const point of track.points) {
+    const next = Math.abs(point.t - t);
+    const lower = Math.min(point.t, t);
+    const upper = Math.max(point.t, t);
+    const crossesCut = shotCuts.some(
+      (cut) => cut > lower + 1e-6 && cut <= upper + 1e-6,
+    );
+    if (crossesCut || next >= distance) continue;
+    distance = next;
+    nearest = point;
   }
-
-  return activeMove && t < activeMove.t + activeMove.duration
-    ? positionDuringMove(activeMove, t)
-    : activeMove?.to ?? base;
+  return nearest && distance <= 0.5 ? nearest : null;
 }
 
 export type CameraDebugRole = "Speaker" | "Listener" | "Unknown" | "Other";

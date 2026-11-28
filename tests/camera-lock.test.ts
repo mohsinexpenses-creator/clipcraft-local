@@ -330,6 +330,29 @@ test('cuts: the FFmpeg expression switches on the exact cut frame and matches th
   }
 });
 
+test('cuts: a glide after a cut stays on the clip timeline instead of firing at the cut', () => {
+  const path = {
+    x0: 200,
+    y0: 200,
+    moves: [{ t: 12, duration: 0.5, x: 800, y: 200 }],
+    cuts: [
+      { t: 10, x: 500, y: 200 },
+      { t: 20, x: 400, y: 200 },
+    ],
+    truncated: false,
+  };
+  const expr = cameraExpressions(path, 1920, 1080, 540, 480);
+
+  for (const t of [0, 9.9, 10, 10.1, 11.9, 12, 12.25, 12.5, 15, 20]) {
+    const expected = cameraPositionAt(path, t).x;
+    const actual = evalFfmpegExpr(expr.x, t);
+    assert.ok(
+      Math.abs(actual - expected) < 0.2,
+      `x at t=${t}: FFmpeg expression ${actual} vs planned camera ${expected}`,
+    );
+  }
+});
+
 test('cuts: a re-centre inside a shot is timed relative to that shot and never crosses the cut', () => {
   // Shot A: still at 900. Cut at 10. Shot B: the person drifts far right.
   const raw = trace((t) => ({ cx: t < 10 ? 900 : 900 + Math.min(1, (t - 10) / 1.5) * 420, cy: 400 }), 20);

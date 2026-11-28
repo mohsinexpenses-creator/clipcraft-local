@@ -703,25 +703,57 @@ export function faceCentreInsideDeadZone(
  * window is ALREADY at the new shot's position, exactly like the generated
  * expression's `if(lt(t,T),…)`.
  */
-export function cameraPositionAt(path: CameraPath, t: number): { x: number; y: number } {
-  const cuts = path.cuts ?? [];
-  let base = { x: path.x0, y: path.y0 };
-  let cutIndex = 0;
-  while (cutIndex < cuts.length && cuts[cutIndex].t <= t + 1e-9) {
-    base = { x: cuts[cutIndex].x, y: cuts[cutIndex].y };
-    cutIndex += 1;
-  }
-  let prev = base;
-  for (const move of path.moves) {
-    if (cutIndex < cuts.length && move.t >= cuts[cutIndex].t - 1e-9) break;
-    if (t <= move.t) return prev;
-    if (t < move.t + move.duration) {
-      const s = smoothstep((t - move.t) / move.duration);
-      return { x: prev.x + (move.x - prev.x) * s, y: prev.y + (move.y - prev.y) * s };
+export function cameraPositionAt(
+  path: Pick<CameraPath, 'x0' | 'y0' | 'moves' | 'cuts'>,
+  t: number,
+): { x: number; y: number } {
+  let position = { x: path.x0, y: path.y0 };
+  let activeMove: {
+    t: number;
+    duration: number;
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+  } | null = null;
+  const events = [
+    ...path.moves.map((move) => ({ kind: 'move' as const, ...move })),
+    ...(path.cuts ?? []).map((cut) => ({ kind: 'cut' as const, ...cut })),
+  ].sort((a, b) => a.t - b.t || (a.kind === 'cut' ? -1 : 1));
+
+  const positionDuringMove = (move: NonNullable<typeof activeMove>, at: number) => {
+    const progress = smoothstep((at - move.t) / move.duration);
+    return {
+      x: move.from.x + (move.to.x - move.from.x) * progress,
+      y: move.from.y + (move.to.y - move.from.y) * progress,
+    };
+  };
+
+  for (const event of events) {
+    if (event.t > t + 1e-9) {
+      return activeMove && t < activeMove.t + activeMove.duration
+        ? positionDuringMove(activeMove, t)
+        : activeMove?.to ?? position;
     }
-    prev = { x: move.x, y: move.y };
+
+    if (activeMove) {
+      position = positionDuringMove(activeMove, event.t);
+      activeMove = null;
+    }
+
+    if (event.kind === 'cut') {
+      position = { x: event.x, y: event.y };
+    } else {
+      activeMove = {
+        t: event.t,
+        duration: event.duration,
+        from: position,
+        to: { x: event.x, y: event.y },
+      };
+    }
   }
-  return prev;
+
+  return activeMove && t < activeMove.t + activeMove.duration
+    ? positionDuringMove(activeMove, t)
+    : activeMove?.to ?? position;
 }
 
 /** True when the window never moves. */

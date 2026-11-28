@@ -19,12 +19,10 @@ import {
 import { cn } from "cn"
 import type {
   CameraDebugData,
-  CameraDebugTrack,
-  CameraDebugTrackPoint,
   CaptionPreset,
   ClipRecord,
 } from "@/lib/types"
-import { cameraDebugPositionAt, cameraDebugRole } from "@/lib/camera-debug"
+import { cameraDebugPositionAt, cameraDebugRole, nearestCameraDebugFace } from "@/lib/camera-debug"
 import { clipScore, formatTime, mediaUrlForOutputPath, scoreTone } from "@/lib/pipeline-ui"
 import { Button } from "@/components/ui/button"
 import {
@@ -123,19 +121,6 @@ function StatusChip({ clip }: { clip: ClipRecord }) {
   }
 }
 
-function nearestFace(track: CameraDebugTrack, t: number): CameraDebugTrackPoint | null {
-  let nearest: CameraDebugTrackPoint | null = null;
-  let distance = Number.POSITIVE_INFINITY;
-  for (const point of track.points) {
-    const next = Math.abs(point.t - t);
-    if (next < distance) {
-      distance = next;
-      nearest = point;
-    }
-  }
-  return nearest && distance <= 0.5 ? nearest : null;
-}
-
 function activeSpeakerAt(debug: CameraDebugData, sourceTime: number): number | null {
   const segment = debug.speakerSegments.find(
     (item) => item.trackId !== null && sourceTime >= item.t0 - 1e-6 && sourceTime < item.t1 + 1e-6,
@@ -156,7 +141,7 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
   return (
     <div className="pointer-events-none absolute inset-0 z-20" aria-hidden>
       {debug.tracks.map((track) => {
-        const face = nearestFace(track, sourceTime);
+        const face = nearestCameraDebugFace(track, sourceTime, debug.shotCuts);
         if (!face) return null;
 
         let left = 0;

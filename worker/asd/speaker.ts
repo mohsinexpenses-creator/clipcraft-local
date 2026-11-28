@@ -1,4 +1,4 @@
-import { Track, TrackPoint, effectiveFaceMotion } from './tracker';
+import { Track, TrackPoint, effectiveFaceMotion, isLikelyLiveTrack } from './tracker';
 import {
   SwitchControlState,
   SwitchDecisionLog,
@@ -411,6 +411,14 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
     const nextT = Math.min(duration, (i0 + Math.max(1, Math.round(STEP_SECONDS * fps))) / fps);
     if (t1 <= t0 || nextT <= t0) break;
 
+    const decisionMidpoint = (t0 + nextT) / 2;
+    const shotStart = [...cuts].reverse().find((cut) => cut <= decisionMidpoint) ?? 0;
+    const shotEnd = cuts.find((cut) => cut > decisionMidpoint) ?? duration;
+    const contextStart = Math.max(shotStart, t0 - 1);
+    const contextEnd = Math.min(shotEnd, t1 + 1);
+    const contextI0 = Math.max(0, Math.floor(contextStart * fps));
+    const contextI1 = Math.min(frameCount, Math.ceil(contextEnd * fps));
+
     // 1) Audio gate: is anyone talking in this window?
     let voiceSum = 0;
     for (let i = i0; i < i1; i += 1) voiceSum += voice[i] ?? 0;
@@ -422,13 +430,13 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
     let maxMotion = 1e-6;
     let maxVm = 1e-9;
     for (const track of visibleTracks) {
-      const width = meanFaceWidth(track, i0 - fps, i1 + fps, fps);
+      const width = meanFaceWidth(track, contextI0, contextI1, fps);
       if (width === null) continue;
       const prominence = Math.max(0, Math.min(1, width / (frameWidth * PROMINENT_FACE_FRACTION)));
-      const mouthRaw = mouthStd(track, i0 - fps, i1 + fps, fps);
+      const mouthRaw = mouthStd(track, contextI0, contextI1, fps);
       const mouth = mouthRaw === null ? 0 : Math.max(0, Math.min(1, mouthRaw / MOUTH_STD_SPEAKING));
-      const { mean, corr } = motionCues(track, i0 - fps, i1 + fps, fps, voice, sceneMotion);
-      const vm = voicedMotion(track, i0 - fps, i1 + fps, fps, voice, sceneMotion);
+      const { mean, corr } = motionCues(track, contextI0, contextI1, fps, voice, sceneMotion);
+      const vm = voicedMotion(track, contextI0, contextI1, fps, voice, sceneMotion);
       maxMotion = Math.max(maxMotion, mean);
       maxVm = Math.max(maxVm, vm);
       raw.push({ track, vm, corr, mean, prominence, mouth });
@@ -485,8 +493,19 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
       // keep an outdated position; otherwise the speaker is unknown.
       const incumbentVisible =
         state.current !== null &&
-        qualifiedCandidates.some((candidate) => candidate.trackId === state.current!.trackId);
-      push(t0, nextT, incumbentVisible ? state.current!.trackId : null);
+        candidates.some((candidate) => candidate.trackId === state.current!.trackId);
+      const soleTrack =
+        candidates.length === 1
+          ? visibleTracks.find((track) => track.id === candidates[0].trackId)
+          : undefined;
+      const soleLiveCandidate = soleTrack && isLikelyLiveTrack(soleTrack)
+        ? candidates[0].trackId
+        : null;
+      push(
+        t0,
+        nextT,
+        incumbentVisible ? state.current!.trackId : soleLiveCandidate,
+      );
       continue;
     }
 

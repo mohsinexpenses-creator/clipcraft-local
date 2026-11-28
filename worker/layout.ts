@@ -1113,7 +1113,7 @@ export function buildCutAwareGlideExpression(
     const own = moves.filter((move) => move.t >= from - 1e-9 && move.t < until - 1e-9);
     // Times are relative to the shot, so its interior glides stay intact.
     const shifted = own.map((move) => ({
-      t: move.t - (index === 0 ? 0 : from),
+      t: move.t,
       duration: move.duration,
       pos: move.pos,
     }));
