@@ -31,6 +31,7 @@ import {
   lrAsdModelPresent,
   loadLrAsd,
   scoreLrAsdWindow,
+  lrAsdExtractionPlan,
   LR_ASD_FPS,
   type LrAsdRuntime,
 } from "./lr-asd";
@@ -273,9 +274,10 @@ export function getLrAsdSettings(
 
 /**
  * Does this clip even need the LR-ASD model? One cheap, model-free pass answers it:
- * build the speaker timeline with a referee that only *records* which windows the
- * cheap cues could not settle, then stop. Nothing is loaded, sampled or decoded
- * until that list is non-empty, so a clip with a clear speaker never pays for it.
+ * build the speaker timeline with a referee that records ambiguous windows and
+ * confirmed-switch verification windows, then stop. Nothing is loaded, sampled or
+ * decoded until that list is non-empty, so a clip with no uncertainty or switch
+ * never pays for it.
  */
 function collectAmbiguousWindows(input: SpeakerTimelineInput): AmbiguousWindow[] {
   const recorded: AmbiguousWindow[] = [];
@@ -298,8 +300,9 @@ function collectAmbiguousWindows(input: SpeakerTimelineInput): AmbiguousWindow[]
  * Cost control (mandatory):
  *   - at most `LR_ASD_MAX_WINDOWS` windows per clip, `LR_ASD_MAX_FRAMES` crops
  *     per person per window;
- *   - frames come from the ALREADY sampled JPEGs (no second FFmpeg pass), deduped
- *     through a per-clip decode cache;
+ *   - hard windows are extracted separately at 25 fps at the original source width;
+ *     only if that extraction fails do existing lower-FPS sampled JPEGs serve as
+ *     fallback pixels;
  *   - a window whose people are not both visible in it is skipped;
  *   - the whole stage is reported through the existing `lr-asd` timing channel.
  */
@@ -311,6 +314,8 @@ async function judgeAmbiguousWindows(context: {
   mfcc: { features: Float32Array; frames: number };
   framePaths: string[];
   sampleFps: number;
+  videoPath: string;
+  sourceWidth: number;
   tracks: Track[];
   signal?: AbortSignal;
   onStageTiming?: AsdOptions["onStageTiming"];
@@ -364,7 +369,61 @@ async function judgeAmbiguousWindows(context: {
     if (candidates.length < 2) continue;
 
     const startedAt = Date.now();
+    let hardFramePaths: string[] = [];
+    let hardFrameDir: string | null = null;
+    let hardFrameAt:
+      | ((t: number) => Promise<SampledFrame | null>)
+      | null = null;
     try {
+      const extraction = lrAsdExtractionPlan(
+        { t0: window.t0, t1: window.t1 },
+        context.sourceWidth,
+      );
+      try {
+        const sampled = await sampleSegmentFrames(
+          context.videoPath,
+          window.t0,
+          Math.max(0.2, window.t1 - window.t0),
+          extraction.fps,
+          extraction.maxFrames,
+          `lr-asd-${window.t0.toFixed(3)}-${window.t1.toFixed(3)}`,
+          extraction.width,
+          context.signal,
+          2,
+        );
+        hardFramePaths = sampled.frames;
+        if (hardFramePaths.length > 0) {
+          hardFrameDir = path.dirname(hardFramePaths[0]);
+          const cache = new Map<string, Promise<SampledFrame | null>>();
+          hardFrameAt = async (t: number): Promise<SampledFrame | null> => {
+            const relative = t - window.t0;
+            const index = Math.max(
+              0,
+              Math.min(
+                hardFramePaths.length - 1,
+                Math.round(relative * sampled.fps),
+              ),
+            );
+            const file = hardFramePaths[index];
+            let pending = cache.get(file);
+            if (!pending) {
+              pending = Jimp.read(file).then((image) => ({
+                data: image.bitmap.data,
+                width: image.bitmap.width,
+                height: image.bitmap.height,
+              }));
+              cache.set(file, pending);
+            }
+            return pending;
+          };
+        }
+      } catch (error) {
+        log.warn(
+          `  LR-ASD 25fps extraction failed for ${window.t0.toFixed(2)}-${window.t1.toFixed(2)}s ` +
+            `- reusing sampled frames: ${toErrorMessage(error)}`,
+        );
+      }
+
       const scores = await scoreLrAsdWindow(
         runtime,
         {
@@ -375,7 +434,7 @@ async function judgeAmbiguousWindows(context: {
           mfcc: context.mfcc,
           candidates,
         },
-        (t: number) => loadFrameAt(t),
+        (t: number) => hardFrameAt ? hardFrameAt(t) : loadFrameAt(t),
         { signal: context.signal, maxFrames: settings.maxFrames },
       );
       if (!scores) continue;
@@ -392,6 +451,7 @@ async function judgeAmbiguousWindows(context: {
           ` (${scores.frames} crops)`,
       );
     } finally {
+      if (hardFrameDir) cleanupSampledFrames(hardFrameDir);
       elapsedMs += Date.now() - startedAt;
       reportAsdStageTiming(context.onStageTiming, "lr-asd", elapsedMs);
     }
@@ -483,7 +543,10 @@ function framesInside(
     const cx = useBefore.cx + (useAfter.cx - useBefore.cx) * fraction;
     const cy = useBefore.cy + (useAfter.cy - useBefore.cy) * fraction;
     const w = useBefore.w + (useAfter.w - useBefore.w) * fraction;
-    out.push({ t, cx, cy, w, h: w });
+    const beforeH = useBefore.h ?? w;
+    const afterH = useAfter.h ?? w;
+    const h = beforeH + (afterH - beforeH) * fraction;
+    out.push({ t, cx, cy, w, h });
   }
   return out;
 }
@@ -1554,7 +1617,8 @@ export async function detectSpeakerTimeline(
       analysis.personHolds > 0
         ? buildSceneMotion(analysis.tracks, analysisFps, duration)
         : undefined;
-    // Change 3 - LR-ASD referee for AMBIGUOUS windows only, in two passes:
+    // Change 3 - LR-ASD referee for ambiguous windows and confirmed switches,
+    // in two passes:
     //   1. build the timeline with a recording referee to learn which windows the
     //      cheap cues could not settle (costs nothing - no model, no pixels);
     //   2. only if there are any, ask the model about them within its budget,
@@ -1594,6 +1658,8 @@ export async function detectSpeakerTimeline(
           mfcc: computeMfcc(pcm, 16000),
           framePaths: frames,
           sampleFps,
+          videoPath,
+          sourceWidth: videoWidth,
           tracks,
           signal: options.signal,
           onStageTiming: options.onStageTiming,
@@ -1672,7 +1738,7 @@ export async function detectSpeakerTimeline(
     }
     if (lrAsdWindows > 0) {
       log.detail(
-        `  LR-ASD decided ${lrAsdWindows} of ${ambiguousWindows.length} ambiguous window(s) ` +
+        `  LR-ASD decided ${lrAsdWindows} of ${ambiguousWindows.length} ambiguity/switch verification window(s) ` +
           `(weight ${lrAsdSettings.weight.toFixed(2)}, budget ${lrAsdSettings.maxWindows} windows).`,
       );
     }

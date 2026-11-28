@@ -367,6 +367,39 @@ test('a broken referee cannot break the timeline', async () => {
   assert.equal(result.ambiguousWindows.length, 0);
 });
 
+test('LR-ASD verifies confirmed cheap speaker switches, not only close-score windows', async () => {
+  const first = makeTrack(1, 600, 200, (index) => index < 16 ? 0.08 : 0.002);
+  const second = makeTrack(2, 1500, 200, (index) => index >= 16 ? 0.08 : 0.002);
+  const verificationWindows: AmbiguousWindow[] = [];
+  const result = await buildSpeakerTimeline({
+    duration: DURATION,
+    fps: FPS,
+    voice: voiceEnvelope(0.8),
+    tracks: [first, second],
+    frameWidth: FRAME_WIDTH,
+    referee: {
+      judge: (window) => {
+        verificationWindows.push(window);
+        return new Map([[1, 0.1], [2, 0.9]]);
+      },
+    },
+  });
+
+  assert.ok(
+    verificationWindows.some((window) => window.reason === 'confirmed-speaker-switch'),
+    'every confirmed switch must produce an LR-ASD verification window',
+  );
+  assert.ok(result.segments.some((segment) => segment.trackId === 2));
+});
+
+test('LR-ASD hard-window extraction uses 25 fps and the original source width', async () => {
+  const { lrAsdExtractionPlan } = await import('../worker/asd/lr-asd');
+  const plan = lrAsdExtractionPlan({ t0: 61, t1: 62.8 }, 1920);
+  assert.equal(plan.fps, 25);
+  assert.equal(plan.width, 1920);
+  assert.ok(plan.maxFrames >= 45);
+});
+
 test('LR-ASD is on by default with a bounded budget, and can be switched off', () => {
   const settings = getLrAsdSettings({});
   assert.equal(settings.enabled, true);

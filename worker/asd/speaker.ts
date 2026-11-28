@@ -105,7 +105,7 @@ export interface AmbiguousWindow {
   /** The people in contention (at most two), best cheap score first. */
   trackIds: number[];
   /** Why the window is ambiguous (logged once per clip). */
-  reason: 'top-two-close' | 'cues-disagree';
+  reason: 'top-two-close' | 'cues-disagree' | 'confirmed-speaker-switch';
 }
 
 /**
@@ -560,7 +560,56 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
     };
     windowsEvaluated += 1;
     const decision = decideSpeaker(switchController, evidence, switchSettings, minHold);
-    push(t0, nextT, decision.trackId);
+    let finalTrackId = decision.trackId;
+
+    // LR-ASD verifies an actual cheap speaker switch, even when the cheap lead
+    // was decisive. This is deliberately separate from close-score ambiguity:
+    // switches are rare and are the moments a wrong identity is most visible.
+    const previousTrackId = state.current?.trackId ?? null;
+    if (
+      input.referee &&
+      previousTrackId !== null &&
+      finalTrackId !== null &&
+      finalTrackId !== previousTrackId &&
+      qualifiedCandidates.length >= 2
+    ) {
+      const topTwo = qualifiedCandidates.slice(0, 2);
+      const window: AmbiguousWindow = {
+        t0: Math.max(0, t0 - 0.5),
+        t1: Math.min(duration, nextT + 0.5),
+        trackIds: topTwo.map((candidate) => candidate.trackId),
+        reason: 'confirmed-speaker-switch',
+      };
+      let verdict: Map<number, number> | null = null;
+      try {
+        verdict = input.referee.judge(window) ?? null;
+      } catch {
+        verdict = null;
+      }
+      ambiguousWindows.push(window);
+      if (verdict && verdict.size > 0) {
+        const previousLikelihood = verdict.get(previousTrackId);
+        const switchedLikelihood = verdict.get(finalTrackId);
+        if (
+          previousLikelihood !== undefined &&
+          switchedLikelihood !== undefined &&
+          Number.isFinite(previousLikelihood) &&
+          Number.isFinite(switchedLikelihood)
+        ) {
+          // Only let a genuinely stronger visual/audio verdict reject or accept
+          // the cheap switch. A weak/uncertain model result preserves the cheap
+          // timeline and prevents camera ping-pong.
+          const spread = Math.abs(switchedLikelihood - previousLikelihood);
+          if (spread >= 0.25) {
+            finalTrackId =
+              switchedLikelihood > previousLikelihood
+                ? finalTrackId
+                : previousTrackId;
+          }
+        }
+      }
+    }
+    push(t0, nextT, finalTrackId);
   }
 
   // Make sure the timeline always spans the whole clip.

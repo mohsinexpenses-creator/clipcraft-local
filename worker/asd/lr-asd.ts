@@ -21,7 +21,7 @@ import { computeMfcc, mfccForVideoFrame } from './mfcc';
  * `scripts/export-asd-onnx.py` (`npm run setup:asd`) - this app never runs Python.
  *
  * COST CONTROL (mandatory - the target machine is a GTX 1070 / CPU):
- *   - it runs ONLY on windows where the cheap fusion is AMBIGUOUS,
+ *   - it runs on cheap-fusion ambiguities AND every confirmed speaker switch,
  *   - only for the at-most-two people in contention,
  *   - with a global window budget and a hard per-window frame cap,
  *   - and it is skipped entirely when the model or the audio is missing.
@@ -62,6 +62,21 @@ const CROP_PAD = 110;
 const BACKEND_WINDOWS_SEC = [1, 2, 3, 4, 5, 6];
 /** Smoothing half-width, matching the reference visualisation (±2 frames). */
 const SMOOTH_FRAMES = 2;
+
+export function lrAsdExtractionPlan(
+  window: { t0: number; t1: number },
+  sourceWidth: number,
+): { fps: number; width: number; maxFrames: number } {
+  const duration = Math.max(0.2, window.t1 - window.t0);
+  const width = Number.isFinite(sourceWidth)
+    ? Math.max(160, Math.round(sourceWidth / 2) * 2)
+    : 1920;
+  return {
+    fps: LR_ASD_FPS,
+    width,
+    maxFrames: Math.ceil(duration * LR_ASD_FPS) + 2,
+  };
+}
 
 type OrtTensor = {
   data: Float32Array | BigInt64Array | Int32Array | Uint8Array;
@@ -152,7 +167,7 @@ export async function loadLrAsd(): Promise<LrAsdRuntime | null> {
         unavailableReason = 'an LR-ASD ONNX graph exposed no inputs';
         return null;
       }
-      log.ok('LR-ASD active-speaker model enabled (ambiguous windows only).');
+      log.ok('LR-ASD active-speaker model enabled (ambiguities + confirmed switches).');
       return { frontend, backend };
     } catch (error) {
       unavailableReason = toErrorMessage(error);

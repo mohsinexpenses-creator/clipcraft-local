@@ -173,6 +173,9 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
       ? debug.hookStart + outputTime
       : outputTime - debug.hookDuration;
   const activeTrackId = activeSpeakerAt(debug, sourceTime);
+  const speakerTrackIds = new Set(
+    debug.speakerSegments.flatMap((segment) => (segment.trackId === null ? [] : [segment.trackId])),
+  );
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20" aria-hidden>
@@ -203,15 +206,31 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
           height = faceHeight / debug.cropH * 100;
         }
 
-        const active = track.id === activeTrackId;
+        const role =
+          track.id === activeTrackId
+            ? "Speaker"
+            : speakerTrackIds.has(track.id)
+              ? "Listener"
+              : "Other";
+        const boxStyle =
+          role === "Speaker"
+            ? {
+                box: "border-emerald-400 shadow-[0_0_0_1px_rgba(16,185,129,0.35)]",
+                label: "bg-emerald-500",
+              }
+            : role === "Listener"
+              ? {
+                  box: "border-red-500 shadow-[0_0_0_1px_rgba(239,68,68,0.35)]",
+                  label: "bg-red-500",
+                }
+              : {
+                  box: "border-slate-300 shadow-[0_0_0_1px_rgba(148,163,184,0.35)]",
+                  label: "bg-slate-600",
+                };
         return (
           <div
             key={track.id}
-            className={
-              active
-                ? "absolute border-2 border-emerald-400 shadow-[0_0_0_1px_rgba(16,185,129,0.35)]"
-                : "absolute border-2 border-red-500 shadow-[0_0_0_1px_rgba(239,68,68,0.35)]"
-            }
+            className={`absolute border-2 ${boxStyle.box}`}
             style={{
               left: `${left}%`,
               top: `${top}%`,
@@ -220,13 +239,9 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
             }}
           >
             <span
-              className={
-                active
-                  ? "absolute -top-5 left-0 rounded-sm bg-emerald-500 px-1 py-0.5 text-[9px] font-bold text-white"
-                  : "absolute -top-5 left-0 rounded-sm bg-red-500 px-1 py-0.5 text-[9px] font-bold text-white"
-              }
+              className={`absolute -top-5 left-0 whitespace-nowrap rounded-sm ${boxStyle.label} px-1 py-0.5 text-[9px] font-bold text-white`}
             >
-              #{track.id}
+              {role} #{track.id}
             </span>
           </div>
         );
