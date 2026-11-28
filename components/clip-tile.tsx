@@ -24,6 +24,7 @@ import type {
   CaptionPreset,
   ClipRecord,
 } from "@/lib/types"
+import { cameraDebugPositionAt, cameraDebugRole } from "@/lib/camera-debug"
 import { clipScore, formatTime, mediaUrlForOutputPath, scoreTone } from "@/lib/pipeline-ui"
 import { Button } from "@/components/ui/button"
 import {
@@ -122,31 +123,6 @@ function StatusChip({ clip }: { clip: ClipRecord }) {
   }
 }
 
-function smoothstep(value: number): number {
-  const u = Math.max(0, Math.min(1, value));
-  return u * u * (3 - 2 * u);
-}
-
-function cameraPositionAt(
-  camera: CameraDebugData["camera"],
-  t: number,
-): { x: number; y: number } {
-  let base = { x: camera.x0, y: camera.y0 };
-  for (const cut of [...camera.cuts].sort((a, b) => a.t - b.t)) {
-    if (cut.t <= t + 1e-6) base = { x: cut.x, y: cut.y };
-  }
-  for (const move of [...camera.moves].sort((a, b) => a.t - b.t)) {
-    if (t <= move.t) break;
-    if (t < move.t + move.duration) {
-      const u = smoothstep((t - move.t) / move.duration);
-      base = { x: base.x + (move.x - base.x) * u, y: base.y + (move.y - base.y) * u };
-      break;
-    }
-    base = { x: move.x, y: move.y };
-  }
-  return base;
-}
-
 function nearestFace(track: CameraDebugTrack, t: number): CameraDebugTrackPoint | null {
   let nearest: CameraDebugTrackPoint | null = null;
   let distance = Number.POSITIVE_INFINITY;
@@ -191,14 +167,14 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
         if (debug.splitCells && debug.splitCells.length > 0) {
           const cell = debug.splitCells.find((candidate) => candidate.trackId === track.id);
           if (!cell) return null;
-          const win = cameraPositionAt(cell.camera, sourceTime);
+          const win = cameraDebugPositionAt(cell.camera, sourceTime);
           const faceHeight = face.h ?? face.w / 0.8;
           left = (cell.cellX + (face.cx - win.x) * cell.cellW / cell.cropW - face.w / 2) / 1080 * 100;
           top = (cell.cellY + (face.cy - win.y) * cell.cellH / cell.cropH - faceHeight / 2) / 1920 * 100;
           width = face.w * cell.cellW / cell.cropW / 1080 * 100;
           height = faceHeight * cell.cellH / cell.cropH / 1920 * 100;
         } else {
-          const win = cameraPositionAt(debug.camera, sourceTime);
+          const win = cameraDebugPositionAt(debug.camera, sourceTime);
           const faceHeight = face.h ?? face.w / 0.8;
           left = (face.cx - win.x - face.w / 2) / debug.cropW * 100;
           top = (face.cy - win.y - faceHeight / 2) / debug.cropH * 100;
@@ -206,12 +182,7 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
           height = faceHeight / debug.cropH * 100;
         }
 
-        const role =
-          track.id === activeTrackId
-            ? "Speaker"
-            : speakerTrackIds.has(track.id)
-              ? "Listener"
-              : "Other";
+        const role = cameraDebugRole(track.id, activeTrackId, speakerTrackIds);
         const boxStyle =
           role === "Speaker"
             ? {
@@ -223,6 +194,11 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
                   box: "border-red-500 shadow-[0_0_0_1px_rgba(239,68,68,0.35)]",
                   label: "bg-red-500",
                 }
+              : role === "Unknown"
+                ? {
+                    box: "border-amber-400 shadow-[0_0_0_1px_rgba(251,191,36,0.35)]",
+                    label: "bg-amber-500",
+                  }
               : {
                   box: "border-slate-300 shadow-[0_0_0_1px_rgba(148,163,184,0.35)]",
                   label: "bg-slate-600",

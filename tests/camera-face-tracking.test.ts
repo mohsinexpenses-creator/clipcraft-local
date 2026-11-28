@@ -31,6 +31,7 @@ import { buildSpeakerTimeline } from '../worker/asd/speaker';
 import { buildSinglePlan, cameraExpressions, formatCameraFaceLog } from '../worker/layout';
 import { faceBoxInsideWindow } from '../worker/camera-lock';
 import type { AsdResult } from '../worker/asd/index';
+import { cameraDebugPositionAt, cameraDebugRole } from '../lib/camera-debug';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -38,6 +39,29 @@ import type { AsdResult } from '../worker/asd/index';
 
 const SRC = { w: 1920, h: 1080 };
 const ANCHOR_Y = 0.32;
+
+test('face debug position applies a later shot cut after an earlier glide', () => {
+  const position = cameraDebugPositionAt(
+    {
+      x0: 1022,
+      y0: 0,
+      moves: [{ t: 31.7, duration: 0.5, x: 163, y: 0 }],
+      cuts: [{ t: 34.1, x: 1002, y: 0 }],
+    },
+    36.8,
+  );
+
+  assert.deepEqual(position, { x: 1002, y: 0 });
+});
+
+test('face debug labels a null speaker window unknown, not listener', () => {
+  const speakerIds = new Set([1, 2]);
+
+  assert.equal(cameraDebugRole(1, null, speakerIds), 'Unknown');
+  assert.equal(cameraDebugRole(1, 2, speakerIds), 'Listener');
+  assert.equal(cameraDebugRole(2, 2, speakerIds), 'Speaker');
+  assert.equal(cameraDebugRole(3, null, speakerIds), 'Other');
+});
 
 interface Sight {
   t: number;
