@@ -97,7 +97,7 @@ test('clips without a plan get a B-roll job; a clip that already has one does no
     options: { ...DEFAULT_BROLL_OPTIONS },
     items: [],
     skipped: [],
-    counts: { targetMin: 5, targetMax: 7, fullscreen: 0, landscape: 0 },
+    counts: { targetMin: 5, fullscreen: 0, landscape: 0 },
   });
 
   const queued = await queueBrollForClips(
@@ -183,7 +183,7 @@ test('a restart re-queues missing plans and does not render clips still waiting 
     options: { ...DEFAULT_BROLL_OPTIONS },
     items: [],
     skipped: [],
-    counts: { targetMin: 5, targetMax: 7, fullscreen: 0, landscape: 0 },
+    counts: { targetMin: 5, fullscreen: 0, landscape: 0 },
   });
 
   const { resumed } = await recoverAutoPipelines();

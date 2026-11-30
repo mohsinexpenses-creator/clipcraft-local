@@ -21,10 +21,9 @@
 import { AppError } from "../errors";
 import type { BrollEntityType, WordTimestamp } from "../types";
 import { parseTimestamp } from "../viral-response";
-import { anchorMoment, concreteFallbackKeywords, floorToFrame } from "./sync";
+import { anchorMoment, concreteFallbackKeywords, floorToFrame, isStopword, syncTokenMatches, syncTokens } from "./sync";
 
 export const MAX_ENTITIES = 6;
-export const MAX_KEYWORD_MOMENTS = 20;
 const MAX_NAME_LENGTH = 80;
 const MAX_QUERY_LENGTH = 120;
 const MAX_KEYWORD_LENGTH = 48;
@@ -385,9 +384,7 @@ export function parseBrollAnalysis(
   }
 
   const broll: BrollKeywordMoment[] = [];
-  for (const [index, entry] of brollRaw
-    .slice(0, MAX_KEYWORD_MOMENTS)
-    .entries()) {
+  for (const [index, entry] of brollRaw.entries()) {
     const where = `broll[${index}]`;
     if (!isRecord(entry))
       throw invalidBrollResponse(`${where} must be an object.`, show(entry));
@@ -420,6 +417,18 @@ export function parseBrollAnalysis(
         ? readWindow(entry, where, clipDuration)
         : null);
     if (!window) continue; // No usable timing for this moment.
+    if (ctx.exact && typeof anchored?.wordIndex === "number") {
+      const queryTokens = keywords
+        .flatMap((keyword) => syncTokens(keyword))
+        .filter((token) => !isStopword(token));
+      const contextTokens = words
+        .slice(Math.max(0, anchored.wordIndex - 12), anchored.wordIndex + 13)
+        .flatMap((word) => syncTokens(word.word))
+        .filter((token) => !isStopword(token));
+      if (!queryTokens.some((token) => contextTokens.some((spoken) => syncTokenMatches(token, spoken)))) {
+        continue;
+      }
+    }
     broll.push({
       visualKeywords: keywords,
       ...window,
@@ -513,7 +522,7 @@ export function buildBrollPrompt(input: {
     "",
     "anchorText is the EXACT transcript word (or two or three consecutive words, copied verbatim) where the picture belongs.",
     "NEVER output timestamps or word indexes: the app finds the anchor text in the transcript and places the image on that word's frame. A moment without a real anchorText is dropped.",
-    "relevance is 1-5: 5 = a named person/brand/place or the literal object being discussed, 4 = a specific object, 3 = a concrete scene, 2 = a generic scene, 1 = filler. Only 3-5 are worth showing.",
+    "relevance is 1-5: 5 = a named person/brand/place or the literal object being discussed, 4 = a specific object. Only 4-5 are worth showing; omit generic or inferred scenes.",
     "",
     "entities:",
     "- ONLY real, specific, named things a Wikipedia article image could show: a public figure, a brand, a landmark, a city, a stadium, a named event.",
@@ -526,10 +535,11 @@ export function buildBrollPrompt(input: {
     "- Skip private individuals nobody would have a public photo of, and skip podcast or show logos.",
     "",
     "broll:",
-    `- Between ${min} and ${input.keywordBudget} moments, in chronological order, spread across the WHOLE clip (never leave more than 6 seconds without one).`,
+    `- At least ${min} moments, with more whenever the transcript has distinct relevant visuals. In chronological order, spread across the WHOLE clip (never leave more than 6 seconds without one). There is no maximum count.`,
     '- ONE concrete, PHOTOGRAPHABLE English noun phrase (1-3 words) per moment, taken from what is being talked about: "city skyline", "coffee cup", "courtroom", "cash".',
     "- Never quote a sentence fragment, a filler run or a pronoun: no \"so i was like\", no \"telling you that is\". If the sentence names nothing photographable, skip the moment.",
     '- NEVER abstract ideas: no "success", "growth", "mindset", "motivation", "value", "journey".',
+    "- Every keyword must be a visual noun phrase explicitly grounded in the words near its anchorText. Never infer a generic or unrelated stock scene; fewer relevant images are better than unrelated filler.",
     "- Never repeat the same keyword.",
     "",
     "Transcript (clip-relative seconds):",

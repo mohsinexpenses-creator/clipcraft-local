@@ -69,7 +69,6 @@ import { buildBrollSfxCues } from "../lib/broll/sfx";
 import { captionReservedBand } from "../lib/overlay-stack";
 import { buildClipFileName } from "./clip-file-name";
 import { wordWithinClip } from "../lib/clip-time";
-import { shiftBrollTimeline } from "../lib/broll/timing";
 import { loadEffectiveSettings } from "../lib/app-settings";
 import {
   findContextCensorWordIndexes,
@@ -251,7 +250,7 @@ async function prepareBrollForRender(
     const preparedBroll = await prepareRemotionBrollOverlays({
       fps: options.fps,
       totalDuration: options.totalDuration,
-      items: shiftBrollTimeline(usable.map(({ item }, index) => ({
+      items: usable.map(({ item }, index) => ({
         id: item.id,
         kind: item.kind,
         start: item.start,
@@ -270,7 +269,7 @@ async function prepareBrollForRender(
               }),
             }
           : {}),
-      })), options.hookDuration),
+      })),
       captionTextColor: options.captionPreset.textColor,
       captionBand,
       onProgress: options.onProgress,
@@ -286,7 +285,7 @@ async function prepareBrollForRender(
     let sfx: BrollRenderPreparation["sfx"] = [];
     if (brollPlan.options.sfx) {
       sfx = buildBrollSfxCues(
-        shiftBrollTimeline(usable.map(({ item }) => ({ start: item.start, end: item.end })), options.hookDuration),
+        usable.map(({ item }) => ({ start: item.start, end: item.end })),
         { totalDuration: options.totalDuration, enabled: true },
       )
         .map((cue) => ({

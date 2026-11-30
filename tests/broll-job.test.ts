@@ -67,6 +67,7 @@ test('a clip with no spoken words gets an explained empty plan, not a failure', 
   const stored = await getClip(clip._id);
   assert.equal(stored?.brollStatus, 'done');
   assert.equal(stored?.broll?.items.length, 0);
+  assert.equal(stored?.broll?.counts.targetMin, 0);
   assert.ok(stored?.broll?.skipped.some((skip) => skip.stage === 'analysis'));
 });
 
@@ -82,9 +83,38 @@ test('the automatic chain leaves a clip alone when B-roll is switched off', asyn
   // The tile must not keep saying "planning…" for a clip nothing is planning.
   assert.equal((await getClip(clip._id))?.brollStatus, undefined);
 
-  // A manual re-run still works, because the user explicitly asked for it.
+  // A manual re-run on a silent clip still completes with an explained empty plan.
   const manual = await runBrollJob({ clipId: clip._id, videoId: video._id, trigger: 'manual' }, () => undefined);
   assert.equal(manual.status, 'done');
+});
+
+test('a plan below the per-minute minimum remains renderable', async (t) => {
+  createTemporaryDatabase(t);
+  const video = makeVideo('video-under-minimum');
+  video.transcript = {
+    text: Array.from({ length: 30 }, () => 'doctor').join(' '),
+    segments: [],
+    words: Array.from({ length: 30 }, (_, index) => ({
+      word: 'doctor',
+      start: index,
+      end: index + 0.5,
+    })),
+  };
+  await saveVideo(video);
+  const clip = makeClip('clip-under-minimum', video._id);
+  await saveClip(clip);
+
+  const result = await runBrollJob(
+    { clipId: clip._id, videoId: video._id, trigger: 'auto' },
+    () => undefined,
+  );
+
+  assert.equal(result.status, 'done');
+  assert.ok(result.plan);
+  assert.ok(result.plan!.items.length < result.plan!.counts.targetMin);
+  const stored = await getClip(clip._id);
+  assert.equal(stored?.brollStatus, 'done');
+  assert.equal(stored?.broll?.counts.targetMin, result.plan!.counts.targetMin);
 });
 
 test('a missing clip is a clear 404 rather than silent work', async (t) => {

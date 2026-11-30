@@ -15,10 +15,9 @@
  *  - a full-screen item always wins a conflict with a landscape card, because
  *    the named thing is what the sentence is about;
  *  - nothing is ever placed inside the hook replay window;
- *  - the per-minute image budget is a SOFT cap: when the exact starts cannot fit
- *    the maximum the extra items are dropped, and when they cannot reach the
- *    minimum that is reported rather than fixed by moving pictures around;
- *  - only `maxCount` items come out, ranked by relevance then mention time.
+ *  - the per-minute target is a minimum, never a hard cap; extra exact, relevant
+ *    candidates are retained, and a shortfall is reported rather than fixed by
+ *    moving pictures around;
  *
  * The scheduler never invents images: it returns what fits and reports the rest.
  */
@@ -66,7 +65,6 @@ export interface ScheduleInput {
   /** Length of the duplicated hook prepended to the clip. */
   hookDuration: number;
   minCount: number;
-  maxCount: number;
   /** Frame grid the starts are already snapped to (used for frame-exact trims). */
   fps?: number;
   candidates: readonly BrollCandidateInput[];
@@ -100,30 +98,19 @@ export interface ScheduleResult {
 export function brollImageBudget(
   clipDuration: number,
   minPerMinute: number,
-  maxPerMinute: number,
-): { targetMin: number; targetMax: number } {
+): { targetMin: number } {
   const duration = Number.isFinite(clipDuration)
     ? Math.max(0, clipDuration)
     : 0;
   const lowPerMinute = Math.max(
     1,
-    Math.round(Number.isFinite(minPerMinute) ? minPerMinute : 10),
+    Math.round(Number.isFinite(minPerMinute) ? minPerMinute : 15),
   );
-  const highPerMinute = Math.max(
-    lowPerMinute,
-    Math.round(Number.isFinite(maxPerMinute) ? maxPerMinute : 15),
-  );
-
-  // A 60 s clip therefore gets 10-15 images; a 30 s clip 5-8; a 3 min clip 30-45.
   const targetMin = Math.max(
     1,
     Math.ceil((duration * lowPerMinute) / 60 - 1e-9),
   );
-  const targetMax = Math.max(
-    targetMin,
-    Math.floor((duration * highPerMinute) / 60 + 1e-9),
-  );
-  return { targetMin, targetMax };
+  return { targetMin };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -159,19 +146,14 @@ export function scheduleBroll(input: ScheduleInput): ScheduleResult {
     : 0;
   const windowStart = hookDuration;
   const windowEnd = hookDuration + clipDuration - SCHEDULE_RULES.tailMargin;
-  const maxCount = Math.max(0, Math.floor(input.maxCount));
-  const minCount = Math.max(0, Math.min(Math.floor(input.minCount), maxCount));
+  const minCount = Math.max(0, Math.floor(input.minCount));
   const fps = input.fps && input.fps > 0 ? input.fps : 30;
   const frame = (seconds: number) => Math.floor(seconds * fps + 1e-6) / fps;
 
-  if (maxCount === 0 || windowEnd - windowStart < SCHEDULE_RULES.minDuration) {
+  if (windowEnd - windowStart < SCHEDULE_RULES.minDuration) {
     return {
       items: [],
-      notes: [
-        maxCount === 0
-          ? "The image budget is 0, so no B-roll is scheduled."
-          : `The clip (${clipDuration.toFixed(1)}s) is too short for a ${SCHEDULE_RULES.minDuration}s image.`,
-      ],
+      notes: [`The clip (${clipDuration.toFixed(1)}s) is too short for a ${SCHEDULE_RULES.minDuration}s image.`],
       belowMinimum: minCount > 0,
       droppedIds: new Set(input.candidates.map((candidate) => candidate.id)),
     };
@@ -203,7 +185,6 @@ export function scheduleBroll(input: ScheduleInput): ScheduleResult {
   };
 
   for (const candidate of ranked) {
-    if (placed.length >= maxCount) break;
     const start = exactStart(candidate);
     if (start === null) {
       notes.push(

@@ -156,7 +156,6 @@ async function main(): Promise<void> {
     clipDuration,
     hookDuration: 0,
     minCount: 0,
-    maxCount: samples.length,
     fps,
     candidates: samples.map((sample, index) => {
       const anchor = anchorMoment({ anchorText: sample.anchorText, words, start: sample.start, end: sample.end });

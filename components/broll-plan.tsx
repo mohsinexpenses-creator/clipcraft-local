@@ -177,7 +177,7 @@ export function BrollPlanPanel({
           {plan ? (
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <p className="text-[9.5px] text-muted-foreground">
-                Target {plan.counts.targetMin}–{plan.counts.targetMax} · kept out of the{" "}
+                Minimum {plan.counts.targetMin} · kept out of the{" "}
                 {plan.hookDuration > 0 ? `${plan.hookDuration.toFixed(1)}s hook` : "hook"}
               </p>
               <Button size="xs" variant="outline" onClick={onRerun} disabled={busy || running}>

@@ -1401,7 +1401,7 @@ function planTimeline(
           arrive = cutTime;
           fallbackCuts.push({ t: round3(cutTime), source: fallback.source, trackId: run.trackId });
         } else {
-          const entered = enter(at, run.anchor, true);
+          const entered = enter(cutTime ?? at, run.anchor, true);
           entry = entered.entry;
           arrive = entered.arrive;
         }
@@ -1804,6 +1804,7 @@ export function measureCameraPlanQa(
 ): CameraQaReport {
   const byId = new Map<number, Track>();
   for (const track of tracks) byId.set(track.id, track);
+  const sourceCuts = options.sourceCuts ?? plan.options.cuts;
   // A segment owns the screen from `start`, but during its entry glide the frames
   // still show (most of) the PREVIOUS framing - attribute those frames to the
   // previous subject, exactly as a viewer would see them.
@@ -1844,13 +1845,18 @@ export function measureCameraPlanQa(
       path: plan.path,
       samples: [],
       allTracks: options.allTracks ?? tracks,
-      sourceCuts: options.sourceCuts ?? plan.options.cuts,
+      sourceCuts,
     },
     ranges,
     (t, trackId) => {
       const track = trackId === null ? null : byId.get(trackId);
       if (!track) return null;
-      return nearestDetection(track, t, options.presenceToleranceSeconds ?? 0.5);
+      return nearestDetectionInShot(
+        track,
+        t,
+        options.presenceToleranceSeconds ?? 0.5,
+        sourceCuts,
+      );
     }
   );
 }
@@ -1866,16 +1872,34 @@ export function measureCameraPlanQa(
  * GENERATED EXPRESSION is unaffected - after the ~3 frames of a 0.1 s move the
  * camera sits on the new anchor - but QA must not blame the plan for that overlap.
  */
-function nearestDetection(track: Track, t: number, tolerance: number): CameraSample | null {
+export function nearestDetectionInShot(
+  track: Track,
+  t: number,
+  tolerance: number,
+  sourceCuts: readonly number[] = [],
+): CameraSample | null {
+  const crossesCut = (sampleTime: number): boolean =>
+    sourceCuts.some((cut) =>
+      sampleTime < t
+        ? cut > sampleTime + 1e-6 && cut <= t + 1e-6
+        : cut > t + 1e-6 && cut <= sampleTime + 1e-6,
+    );
   let forward: Track['points'][number] | null = null;
   for (const point of track.points) {
     if (point.t < t - 1e-6) continue;
+    if (crossesCut(point.t)) continue;
     if (forward === null || point.t < forward.t) forward = point;
   }
   if (forward && forward.t - t <= tolerance) {
     return toSample(forward);
   }
-  return nearestAnyDetection(track, t, tolerance);
+  const nearest = track.points
+    .filter((point) => !crossesCut(point.t))
+    .reduce<Track['points'][number] | null>((best, point) => {
+      if (!best || Math.abs(point.t - t) < Math.abs(best.t - t)) return point;
+      return best;
+    }, null);
+  return nearest && Math.abs(nearest.t - t) <= tolerance ? toSample(nearest) : null;
 }
 
 /** The track's detection closest to `t`, if one is within `tolerance` seconds. */
@@ -1989,6 +2013,15 @@ function measureRanges(
         let best: Track['points'][number] | null = null;
         for (const point of track.points) {
           if (track.points.length < 2) continue;
+          if (
+            (options.sourceCuts ?? []).some((cut) =>
+              point.t < t
+                ? cut > point.t + 1e-6 && cut <= t + 1e-6
+                : cut > t + 1e-6 && cut <= point.t + 1e-6,
+            )
+          ) {
+            continue;
+          }
           if (!best || Math.abs(point.t - t) < Math.abs(best.t - t)) best = point;
         }
         if (!best || Math.abs(best.t - t) > tolerance) continue;

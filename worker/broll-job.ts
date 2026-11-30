@@ -179,7 +179,7 @@ export async function runBrollJob(
       options,
       items: [],
       skipped: [{ stage: "analysis", reason: "No transcript words in this clip window." }],
-      counts: { targetMin: 0, targetMax: 0, fullscreen: 0, landscape: 0 },
+      counts: { targetMin: 0, fullscreen: 0, landscape: 0 },
       notes: ["The clip has no spoken words, so no B-roll was planned."],
     };
     if (!(await persistPlan(plan, "done"))) throw new RenderCancelledError();

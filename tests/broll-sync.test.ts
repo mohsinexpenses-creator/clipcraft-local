@@ -113,12 +113,14 @@ test('the parser drops a moment it cannot anchor instead of using model seconds'
     entities: [],
     broll: [
       { visualKeywords: ['ferrari'], anchorText: 'Ferrari', relevance: 5 },
+      { visualKeywords: ['crayon'], anchorText: 'Ferrari', relevance: 5 },
       { visualKeywords: ['spaceship'], anchorText: 'spaceship', relevance: 4 },
       { visualKeywords: ['cash'], start: 3.1, end: 5.2, relevance: 3 },
     ],
   });
   const analysis = parseBrollAnalysis(response, 20, WORDS, { fps: 30, exactSync: true });
-  assert.equal(analysis.broll.length, 2, 'the un-anchorable moment is dropped');
+  assert.equal(analysis.broll.length, 2, 'unanchorable and off-topic moments are dropped');
+  assert.equal(analysis.broll.some((moment) => moment.visualKeywords.includes('crayon')), false);
   assert.equal(analysis.broll[0].wordIndex, 7);
   assert.ok(
     Math.abs(analysis.broll[0].start - WORDS[7].start) < 1e-9,
@@ -127,6 +129,20 @@ test('the parser drops a moment it cannot anchor instead of using model seconds'
   assert.equal(analysis.broll[1].start, WORDS[10].start, 'keyword text used as the anchor');
   assert.equal(analysis.broll[0].relevance, 5);
   assert.equal(analysis.broll[1].relevance, 3, 'a missing relevance defaults to 3, never 5');
+});
+
+test('analysis keeps more than 40 distinct keyword moments when they are relevant', () => {
+  const response = JSON.stringify({
+    entities: [],
+    broll: Array.from({ length: 45 }, (_, index) => ({
+      visualKeywords: [`Ferrari model ${index}`],
+      anchorText: 'Ferrari',
+      relevance: 5,
+    })),
+  });
+  const analysis = parseBrollAnalysis(response, 20, WORDS, { fps: 30, exactSync: true });
+
+  assert.equal(analysis.broll.length, 45);
 });
 
 test('BROLL_EXACT_SYNC=0 restores the model seconds (the rollback path)', () => {
@@ -175,6 +191,44 @@ test('fallback cards are at most one per 10 s by default', () => {
       moments[index].start - moments[index - 1].start >= 10 - 1e-6,
       `cards at ${moments[index - 1].start} and ${moments[index].start} are closer than 10 s`,
     );
+  }
+});
+
+test('a late proper noun does not starve earlier concrete fallback keywords', () => {
+  const words = speech(
+    'America accountability board ghost spirit pastors degrees Sunday family',
+    0,
+    1,
+  );
+  const moments = concreteFallbackKeywords(words, 10, {
+    maxMoments: 9,
+    minSpacingSeconds: 1,
+  });
+  const keywords = moments.map((moment) => moment.visualKeywords[0].toLowerCase());
+
+  for (const keyword of ['america', 'accountability', 'board', 'ghost', 'spirit', 'pastors', 'degrees']) {
+    assert.ok(keywords.some((candidate) => candidate.includes(keyword)), `${keyword}: ${keywords.join(', ')}`);
+  }
+});
+
+test('fallback includes sparse named concepts across a long clip', () => {
+  const concepts = [
+    ['America', 23.34],
+    ['accountability', 30.185],
+    ['board', 32.745],
+    ['ghost', 40.905],
+    ['spirit', 43.225],
+    ['pastors', 46.8],
+    ['degrees', 53.28],
+  ] as const;
+  const words = concepts.map(([word, start]) => ({ word, start, end: start + 0.4 }));
+  const keywords = concreteFallbackKeywords(words, 60, {
+    maxMoments: 60,
+    minSpacingSeconds: 1.8,
+  }).flatMap((moment) => syncTokens(moment.visualKeywords[0]));
+
+  for (const [word] of concepts) {
+    assert.ok(keywords.includes(word.toLowerCase()), `${word}: ${keywords.join(', ')}`);
   }
 });
 

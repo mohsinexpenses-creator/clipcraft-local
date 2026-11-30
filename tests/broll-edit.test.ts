@@ -84,7 +84,7 @@ function makePlan(items: BrollItem[]): BrollPlan {
     options: { ...DEFAULT_BROLL_OPTIONS },
     items,
     skipped: [],
-    counts: { targetMin: 5, targetMax: 7, fullscreen: 0, landscape: items.length },
+    counts: { targetMin: 5, fullscreen: 0, landscape: items.length },
   };
 }
 

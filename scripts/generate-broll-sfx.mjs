@@ -7,7 +7,7 @@
  * script rewrites the WAVs in `public/sfx/`; the files are
  * committed so a fresh clone does not have to run it.
  *
- *   node scripts/generate-broll-sfx.mjs
+ *   node scripts/generate-broll-sfx.mjs [--only=pop.wav]
  *
  * All effects are CC0 (dedicated to the public domain) - see public/sfx/README.md.
  */
@@ -267,7 +267,13 @@ const effects = {
   'radio.wav': radio(),
 };
 
+const only = process.argv.find((argument) => argument.startsWith('--only='))?.slice('--only='.length);
+if (only && !(only in effects)) {
+  throw new Error(`Unknown sound effect: ${only}`);
+}
+
 for (const [fileName, samples] of Object.entries(effects)) {
+  if (only && fileName !== only) continue;
   const bytes = writeWav(path.join(outDir, fileName), samples);
   console.log(`${fileName}: ${(bytes / 1024).toFixed(1)} KB`);
 }

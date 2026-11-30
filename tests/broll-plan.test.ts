@@ -38,24 +38,28 @@ function candidate(provider: BrollCandidate['provider'], id: string): BrollCandi
 
 interface Options {
   entities?: Array<{ type: 'person' | 'place' | 'event'; name: string; wikipediaTitle?: string; searchQuery: string; start: number; end: number }>;
-  keywords?: Array<{ visualKeywords: string[]; start: number; end: number }>;
+  keywords?: Array<{ visualKeywords: string[]; start: number; end: number; relevance?: number }>;
   entityResults?: BrollCandidate[];
   stockResults?: Array<BrollCandidate[]>;
   analyzeThrows?: boolean;
   entityMissing?: boolean;
   entityThrows?: boolean;
   stockThrows?: boolean;
+  stockSearch?: (query: string, call: number) => BrollCandidate[];
 }
 
 function makeDeps(options: Options = {}) {
-  const calls = { entity: 0, stock: 0, prepare: 0 };
+  const calls = { entity: 0, stock: 0, prepare: 0, stockQueries: [] as string[] };
   const deps: BrollPlanDeps & { calls: typeof calls } = {
     calls,
     async analyze() {
       if (options.analyzeThrows) throw new Error('LLM exploded');
       return {
         entities: options.entities ?? [],
-        broll: options.keywords ?? [],
+        broll: (options.keywords ?? []).map((moment) => ({
+          ...moment,
+          relevance: moment.relevance ?? 5,
+        })),
       };
     },
     async findEntityImage() {
@@ -66,11 +70,12 @@ function makeDeps(options: Options = {}) {
     },
     async searchStock(query: string) {
       calls.stock += 1;
+      calls.stockQueries.push(query);
       if (options.stockThrows) throw new Error('provider down');
       // A real provider's title/tags describe what was searched for; Phase 4c
       // rejects any photo that shares no word with the keyword, so the fixture
       // has to behave like a real search result.
-      const list =
+      const list = options.stockSearch?.(query, calls.stock) ??
         options.stockResults?.[calls.stock - 1] ??
         [{ ...candidate('pexels', `pexels-${calls.stock}`), title: query, description: query }];
       return { candidates: list, provider: list[0]?.provider, notes: [] };
@@ -115,6 +120,18 @@ const baseInput = {
   trigger: 'auto' as const,
   captionBand: { top: 1300, bottom: 1500 },
 };
+
+const fallbackWords = Array.from({ length: 60 }, (_, index) => {
+  const concepts = [
+    'America', 'accountability', 'board', 'ghost', 'spirit', 'pastors', 'degrees',
+    'church', 'faith', 'doctor', 'surgery', 'house', 'toilet', 'sermon', 'family',
+  ];
+  return {
+    word: index % 4 === 0 ? concepts[index / 4] ?? 'the' : 'the',
+    start: index,
+    end: index + 0.9,
+  };
+});
 
 test('an entity becomes one full-screen Wikipedia item without verification', async () => {
   const deps = makeDeps({
@@ -176,14 +193,17 @@ test('words become landscape cards with a card rect clear of the captions', asyn
   }
 });
 
-test('duplicate downloaded card sources share one preparation without changing scheduled items', async () => {
+test('a stock image is not placed twice even when separate searches return it', async () => {
   const sameImage = candidate('pexels', 'shared-photo');
   const deps = makeDeps({
     keywords: [
       { visualKeywords: ['first shared scene'], start: 8, end: 11 },
       { visualKeywords: ['second shared scene'], start: 28, end: 31 },
     ],
-    stockResults: [[sameImage], [sameImage]],
+    stockResults: [
+      [{ ...sameImage, title: 'shared scene' }],
+      [{ ...sameImage, title: 'shared scene' }],
+    ],
   });
   const plan = await buildBrollPlan(
     {
@@ -192,14 +212,106 @@ test('duplicate downloaded card sources share one preparation without changing s
         ...baseInput.options,
         enableFullscreen: false,
         minImages: 2,
-        maxImages: 2,
       },
     },
     deps,
   );
 
-  assert.equal(deps.calls.prepare, 1, 'same cache key is cropped/encoded once');
-  assert.equal(plan.items.filter((item) => item.kind === 'landscape').length, 2);
+  assert.equal(deps.calls.prepare, 1, 'the unique image is prepared once');
+  assert.equal(plan.items.filter((item) => item.kind === 'landscape').length, 1);
+});
+
+test('a stock image may match the final noun after a multiword retry', async () => {
+  const deps = makeDeps({
+    keywords: [{ visualKeywords: ['church pastor'], start: 10, end: 13 }],
+    stockResults: [[{ ...candidate('pexels', 'church-only'), title: 'church exterior', description: '' }]],
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      options: { ...baseInput.options, enableFullscreen: false, minImages: 1 },
+    },
+    deps,
+  );
+
+  assert.equal(plan.items.length, 1);
+  assert.equal(plan.items[0].query, 'church pastor');
+  assert.match(plan.items[0].attribution.title ?? '', /pastor/i);
+});
+
+test('an irrelevant multiword search retries its final keyword', async () => {
+  const deps = makeDeps({
+    keywords: [{ visualKeywords: ['medical doctor'], start: 10, end: 13 }],
+    stockResults: [
+      [{ ...candidate('pexels', 'irrelevant'), title: 'sunset beach', description: '' }],
+      [{ ...candidate('pexels', 'doctor'), title: 'medical doctor portrait', description: '' }],
+    ],
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      options: { ...baseInput.options, enableFullscreen: false, minImages: 1 },
+    },
+    deps,
+  );
+
+  assert.equal(plan.items.length, 1);
+  assert.equal(plan.items[0].query, 'medical doctor');
+});
+
+test('fallback keyword relevance is scored against the actual retry term', async () => {
+  const deps = makeDeps({
+    keywords: [{ visualKeywords: ['holy ghost'], start: 10, end: 13 }],
+    stockSearch: (query) => [
+      {
+        ...candidate('pexels', query === 'ghost' ? 'ghost-result' : 'unrelated-result'),
+        title: query === 'ghost' ? 'ghost apparition' : 'sunset beach',
+        description: '',
+      },
+    ],
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      options: { ...baseInput.options, enableFullscreen: false, minImages: 1 },
+    },
+    deps,
+  );
+
+  assert.equal(plan.items.length, 1);
+  assert.equal(plan.items[0].query, 'holy ghost');
+  assert.match(plan.items[0].attribution.title ?? '', /ghost/i);
+});
+
+test('stock relevance accepts singular provider tags for plural transcript words', async () => {
+  const deps = makeDeps({
+    keywords: [{ visualKeywords: ['pastors'], start: 10, end: 13 }],
+    stockResults: [[{ ...candidate('pexels', 'pastor-photo'), title: 'pastor preaching', description: '' }]],
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      options: { ...baseInput.options, enableFullscreen: false, minImages: 1 },
+    },
+    deps,
+  );
+
+  assert.equal(plan.items.length, 1);
+});
+
+test('low-relevance AI suggestions do not block fallback from reaching the minimum', async () => {
+  const deps = makeDeps({
+    keywords: Array.from({ length: 20 }, (_, index) => ({
+      visualKeywords: [`weak scene ${index}`],
+      start: index * 3,
+      end: index * 3 + 2,
+      relevance: 2,
+    })),
+  });
+  const plan = await buildBrollPlan({ ...baseInput, words: fallbackWords }, deps);
+
+  assert.ok(plan.items.length >= 15, `only ${plan.items.length} eligible items were scheduled`);
+  assert.ok(plan.items.every((item) => !item.query.startsWith('weak scene')));
 });
 
 test('full-screen and landscape items never overlap', async () => {
@@ -228,10 +340,10 @@ test('full-screen and landscape items never overlap', async () => {
 
 test('when the LLM fails, keyword moments are derived from the transcript', async () => {
   const deps = makeDeps({ analyzeThrows: true });
-  const plan = await buildBrollPlan(baseInput, deps);
+  const plan = await buildBrollPlan({ ...baseInput, words: fallbackWords }, deps);
 
-  assert.ok(plan.items.filter((item) => item.kind === 'landscape').length >= 10,
-    'a usable 60s transcript still reaches the ten-card target without AI analysis');
+  assert.ok(plan.items.filter((item) => item.kind === 'landscape').length >= 15,
+    'a usable 60s transcript still reaches the fifteen-card target without AI analysis');
   assert.ok(plan.skipped.some((entry) => entry.stage === 'analysis'));
   assert.ok((plan.notes ?? []).some((note) => /analysis failed twice/i.test(note)));
   // Never a sentence fragment: every fallback card is a 1-3 word concrete phrase.
@@ -254,9 +366,33 @@ test('entities work without a Gemini key and cards still work', async () => {
 
 test('a provider outage produces a plan with fewer items, not an error', async () => {
   const deps = makeDeps({ stockThrows: true });
-  const plan = await buildBrollPlan(baseInput, deps);
+  const plan = await buildBrollPlan({ ...baseInput, words: fallbackWords }, deps);
   assert.equal(plan.items.length, 0);
   assert.ok(plan.skipped.length > 0);
+
+test('a visual alias can find a distinct image while preserving the spoken anchor', async () => {
+  const deps = makeDeps({
+    keywords: [{ visualKeywords: ['America'], start: 10, end: 13 }],
+    stockSearch: (query) => [
+      {
+        ...candidate('pexels', query === 'American flag' ? 'american-flag' : 'unrelated'),
+        title: query === 'American flag' ? query : 'sunset beach',
+        description: '',
+      },
+    ],
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      options: { ...baseInput.options, enableFullscreen: false, minImages: 1 },
+    },
+    deps,
+  );
+
+  assert.equal(plan.items.length, 1);
+  assert.equal(plan.items[0].query, 'America');
+  assert.equal(plan.items[0].attribution.title, 'American flag');
+});
   assert.ok((plan.notes ?? []).length > 0);
   assert.equal(plan.trigger, 'auto');
 });
@@ -268,7 +404,7 @@ test('legacy provider IDs remain readable in stored plan-shaped data', () => {
   assert.equal(legacyPlan.attribution.provider, 'wikimedia');
 });
 
-test('the 60 s target budget is carried into the plan', async () => {
+test('the 60 s minimum budget is carried into the plan', async () => {
   const deps = makeDeps({
     keywords: Array.from({ length: 20 }, (_, index) => ({
       visualKeywords: [`scene ${index}`],
@@ -277,9 +413,7 @@ test('the 60 s target budget is carried into the plan', async () => {
     })),
   });
   const plan = await buildBrollPlan(baseInput, deps);
-  assert.deepEqual(plan.counts.targetMin, 10);
-  assert.deepEqual(plan.counts.targetMax, 15);
-  assert.ok(plan.items.length <= 15);
+  assert.deepEqual(plan.counts.targetMin, 15);
   assert.equal(plan.clipDuration, 60);
   assert.equal(plan.totalDuration, 63);
   assert.equal(plan.version, 1);
@@ -296,7 +430,7 @@ test('a 3 s hook is excluded even when the first mention is inside it', async ()
   }
 });
 
-test('a busy 60 s clip lands inside the 10-15 image target when the anchors allow it', async () => {
+test('a busy 60 s clip keeps all eligible images when anchors allow it', async () => {
   // The realistic worst case: the detector reports more entities and keyword
   // moments than can be used. Exact sync means a start is an anchor word and is
   // never moved, so the budget is filled from material that does not collide.
@@ -317,8 +451,7 @@ test('a busy 60 s clip lands inside the 10-15 image target when the anchors allo
 
   const plan = await buildBrollPlan(baseInput, deps);
 
-  assert.ok(plan.items.length >= 10, `only ${plan.items.length} items`);
-  assert.ok(plan.items.length <= 15, `${plan.items.length} items is over budget`);
+  assert.ok(plan.items.length >= 15, `only ${plan.items.length} items`);
   assert.ok(plan.items.some((item) => item.kind === 'fullscreen'), 'entities must not be crowded out');
   assert.ok(plan.items.some((item) => item.kind === 'landscape'));
 
@@ -341,6 +474,71 @@ test('a busy 60 s clip lands inside the 10-15 image target when the anchors allo
   }
 });
 
+test('transcript top-up adds exact-word placements without moving existing anchors', async () => {
+  const keywords = [{ visualKeywords: ['featured scene'], start: 10, end: 13 }];
+  const concepts = [
+    'America', 'accountability', 'board', 'ghost', 'spirit', 'pastors', 'degrees',
+    'church', 'faith', 'doctor', 'surgery', 'house', 'toilet', 'sermon', 'family',
+  ];
+  const fillWords = words.map((word, index) => ({
+    ...word,
+    word: index % 4 === 0 ? concepts[index / 4] ?? 'the' : 'the',
+  }));
+  const deps = makeDeps({
+    keywords,
+    stockSearch: (query, call) => [
+      { ...candidate('pexels', `photo-${call}`), title: query, description: query },
+    ],
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      words: fillWords,
+      options: { ...baseInput.options, enableFullscreen: false },
+    },
+    deps,
+  );
+
+  assert.equal(plan.counts.targetMin, 15);
+  assert.equal(plan.items.length, 15);
+  const original = plan.items.find((item) => item.id === 'card-featured-scene');
+  assert.ok(original);
+  assert.equal(original.start, 13, 'the original exact anchor remains untouched');
+
+  const filled = plan.items.filter((item) => typeof item.wordIndex === 'number');
+  assert.equal(filled.length, 14);
+  assert.equal(new Set(plan.items.map((item) => item.cacheKey)).size, 15);
+  assert.ok(deps.calls.stockQueries.some((query) => query.toLowerCase().includes('accountability')));
+  assert.ok(deps.calls.stockQueries.some((query) => query.toLowerCase().includes('pastors')));
+  for (const item of filled) {
+    assert.equal(item.anchorText, fillWords[item.wordIndex!].word);
+    assert.equal(item.start, item.wordStart! + baseInput.hookDuration);
+  }
+  for (let index = 1; index < plan.items.length; index += 1) {
+    assert.ok(plan.items[index].start >= plan.items[index - 1].end);
+  }
+});
+
+test('minimum fill never reuses a stock image when providers return duplicates', async () => {
+  const deps = makeDeps({
+    keywords: [{ visualKeywords: ['featured scene'], start: 10, end: 13 }],
+    stockSearch: (query) => [
+      { ...candidate('pexels', 'same-photo'), title: query, description: query },
+    ],
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      options: { ...baseInput.options, enableFullscreen: false },
+    },
+    deps,
+  );
+
+  assert.equal(plan.items.length, 1);
+  assert.equal(new Set(plan.items.map((item) => item.cacheKey)).size, plan.items.length);
+  assert.equal(new Set(plan.items.map((item) => item.attribution.imageUrl)).size, plan.items.length);
+});
+
 test('dense anchors never move a start: the lower-relevance card loses its slot', async () => {
   // Every card wants the same second as an entity. Phase 4b: the full-screen
   // named thing wins, the card is dropped (or truncated to >= 1.2 s) - and both
@@ -356,7 +554,7 @@ test('dense anchors never move a start: the lower-relevance card loses its slot'
   const plan = await buildBrollPlan(baseInput, deps);
   const entity = plan.items.find((item) => item.kind === 'fullscreen');
   assert.ok(entity);
-  assert.equal(entity!.start, 13, 'anchor 10 s + the 3 s hook replay, never moved');
+  assert.equal(entity!.start, 13, 'the hook offset is included exactly once');
   for (const card of plan.items.filter((item) => item.kind === 'landscape')) {
     assert.ok(card.end - card.start >= 1.2 - 1e-6, 'a surviving card is never a flicker');
     const before = card.end <= entity!.start - 0.2 + 1e-6;

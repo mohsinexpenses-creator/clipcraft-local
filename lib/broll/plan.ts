@@ -25,12 +25,14 @@ import type {
   WordTimestamp,
 } from "../types";
 import {
+  concretePhraseMoments,
   deriveFallbackKeywords,
   type BrollAnalysis,
 } from "./analysis";
 import { planCardRect, type FaceZoneRect } from "./card";
 import {
   brollImageBudget,
+  SCHEDULE_RULES,
   scheduleBroll,
   type BrollCandidateInput,
 } from "./scheduler";
@@ -104,11 +106,24 @@ export interface BrollPlanInput {
 export const ENTITY_PRIORITY = 100;
 export const CARD_PRIORITY = 50;
 /** Cards whose relevance is below this are not illustrated at all (Phase 4c). */
-export const MIN_CARD_RELEVANCE = 3;
+export const MIN_CARD_RELEVANCE = 4;
 /** Limit named-entity images per clip. */
 export const MAX_ENTITIES_PER_CLIP = 4;
 /** Stock candidates kept per keyword (the first is used, the rest are replacements). */
 export const CARD_CANDIDATES_PER_KEYWORD = 3;
+
+const STOCK_QUERY_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  america: ["American flag", "United States flag"],
+  accountability: ["accountability meeting", "board meeting"],
+  board: ["board meeting", "boardroom"],
+  spirit: ["holy spirit", "spirituality"],
+  degrees: ["diploma", "graduation certificate"],
+  degree: ["diploma", "graduation certificate"],
+};
+
+function stockQueryAliases(query: string): readonly string[] {
+  return STOCK_QUERY_ALIASES[query.trim().toLowerCase()] ?? [];
+}
 
 /**
  * Build the plan. Provider failures skip only the affected item; the rest of the
@@ -130,15 +145,14 @@ export async function buildBrollPlan(
   const budget = brollImageBudget(
     input.clipDuration,
     options.minImages,
-    options.maxImages,
   );
   const fallbackMinSpacingSeconds =
     input.clipDuration / Math.max(1, budget.targetMin);
 
   const entityBudget = options.enableFullscreen
-    ? Math.min(budget.targetMax, MAX_ENTITIES_PER_CLIP)
+    ? Math.min(budget.targetMin, MAX_ENTITIES_PER_CLIP)
     : 0;
-  const keywordBudget = options.enableLandscape ? budget.targetMax : 0;
+  const keywordBudget = options.enableLandscape ? budget.targetMin : 0;
 
   /* ----------------------------- 1. analysis ---------------------------- */
 
@@ -204,15 +218,20 @@ export async function buildBrollPlan(
 
   // A provider that answers with nothing usable still leaves the clip without
   // cards; top the keyword list up from the transcript when it is short.
-  if (options.enableLandscape && analysis.broll.length < budget.targetMin) {
+  const eligibleKeywordCount = analysis.broll.filter(
+    (moment) => moment.synthetic === true || (moment.relevance ?? 3) >= MIN_CARD_RELEVANCE,
+  ).length;
+  if (options.enableLandscape && eligibleKeywordCount < budget.targetMin) {
     const fallback = deriveFallbackKeywords(
       input.words,
       input.clipDuration,
-      budget.targetMax - analysis.broll.length,
+      budget.targetMin - eligibleKeywordCount,
       { minSpacingSeconds: fallbackMinSpacingSeconds },
     );
     const existing = new Set(
-      analysis.broll.map((moment) => moment.visualKeywords[0]?.toLowerCase()),
+      analysis.broll
+        .filter((moment) => moment.synthetic === true || (moment.relevance ?? 3) >= MIN_CARD_RELEVANCE)
+        .map((moment) => moment.visualKeywords[0]?.toLowerCase()),
     );
     const extra = fallback.broll.filter(
       (moment) => !existing.has(moment.visualKeywords[0]?.toLowerCase()),
@@ -343,8 +362,7 @@ export async function buildBrollPlan(
       .filter(
         (moment) =>
           moment.synthetic === true || (moment.relevance ?? 3) >= MIN_CARD_RELEVANCE,
-      )
-      .slice(0, budget.targetMax + 2);
+      );
     const usedQueries = new Set<string>();
 
     interface CardEntry {
@@ -370,13 +388,37 @@ export async function buildBrollPlan(
       usedQueries.add(query.toLowerCase());
 
       let result: StockSearchResult;
+      let scored: Array<{
+        candidate: BrollCandidate;
+        overlap: number;
+        score: number;
+      }>;
+      const scoreCandidates = (candidates: BrollCandidate[], searchTerm: string) =>
+        candidates
+          .filter((candidate) => isUsableCardImage(candidate) && !looksTextHeavy(candidate))
+          .map((candidate) => ({
+            candidate,
+            ...candidateChoiceScore(candidate, searchTerm),
+          }))
+          .sort((a, b) => b.score - a.score);
       try {
         result = await deps.searchStock(query);
-        if (result.candidates.length === 0 && query.includes(" ")) {
-          const retry = await deps.searchStock(
-            query.split(/\s+/).pop() as string,
-          );
-          if (retry.candidates.length > 0) result = retry;
+        scored = scoreCandidates(result.candidates, query);
+        if (
+          query.includes(" ") &&
+          (result.candidates.length === 0 || (scored[0]?.overlap ?? 0) < 0.6)
+        ) {
+          const fallbackQuery = query.split(/\s+/).pop() as string;
+          const retry = await deps.searchStock(fallbackQuery);
+          const retryScored = scoreCandidates(retry.candidates, fallbackQuery);
+          if (
+            retryScored[0]?.overlap >= 0.6 ||
+            result.candidates.length === 0 ||
+            (retryScored[0]?.overlap ?? 0) > (scored[0]?.overlap ?? 0)
+          ) {
+            result = retry;
+            scored = retryScored;
+          }
         }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
@@ -384,27 +426,39 @@ export async function buildBrollPlan(
         skipped.push({ stage: "search", reason: `${query}: ${reason}` });
         continue;
       }
+      let relevant = scored.filter((entry) => entry.overlap >= 0.6);
+      if (relevant.length === 0) {
+        for (const searchTerm of stockQueryAliases(query)) {
+          throwIfCancelled();
+          try {
+            const alternative = await deps.searchStock(searchTerm);
+            const alternativeScored = scoreCandidates(alternative.candidates, searchTerm);
+            const alternativeRelevant = alternativeScored.filter((entry) => entry.overlap >= 0.6);
+            if (alternativeRelevant.length === 0) continue;
+            result = alternative;
+            scored = alternativeScored;
+            relevant = alternativeRelevant;
+            break;
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            notes.push(`Stock search failed for fallback "${searchTerm}": ${reason}`);
+          }
+        }
+      }
+
       if (result.notes.length > 0)
         notes.push(...result.notes.map((note) => `${query}: ${note}`));
       if (result.candidates.length === 0) {
         skipped.push({
           stage: "search",
-          reason: `No stock result for "${query}".`,
+          reason: `No stock result for "${query}" or its visual alternatives.`,
         });
         continue;
       }
 
-      const scored = result.candidates
-        .filter((candidate) => isUsableCardImage(candidate) && !looksTextHeavy(candidate))
-        .map((candidate) => ({
-          candidate,
-          ...candidateChoiceScore(candidate, query),
-        }))
-        .sort((a, b) => b.score - a.score);
-
       // No photo shares a single meaningful word with the keyword: the card
       // would be a lie, so this moment is skipped rather than illustrated.
-      if (scored.length === 0 || scored[0].overlap === 0) {
+      if (relevant.length === 0) {
         skipped.push({
           stage: "search",
           reason: `No image relevant enough for "${query}" (best overlap ${
@@ -414,7 +468,7 @@ export async function buildBrollPlan(
         continue;
       }
 
-      const chosen = scored.slice(0, CARD_CANDIDATES_PER_KEYWORD).map((entry) => entry.candidate);
+      const chosen = relevant.slice(0, CARD_CANDIDATES_PER_KEYWORD).map((entry) => entry.candidate);
       entries.push({
         id: `card-${query
           .toLowerCase()
@@ -432,8 +486,8 @@ export async function buildBrollPlan(
     }
 
     // 3b. Download the current candidate of each entry (next one on failure), in
-    // parallel. An image may only be used ONCE per clip, so a duplicate source
-    // falls through to that entry's next candidate.
+    // parallel. Reserve URLs synchronously so duplicate provider results cannot
+    // race into the plan as separate cards.
     const usedUrls = new Set<string>();
     const load = async (entry: CardEntry): Promise<boolean> => {
       while (entry.cursor < entry.candidates.length) {
@@ -443,12 +497,13 @@ export async function buildBrollPlan(
           entry.cursor += 1;
           continue;
         }
+        usedUrls.add(candidate.imageUrl);
         try {
           const file = await deps.download(candidate);
           entry.file = file;
-          usedUrls.add(candidate.imageUrl);
           return true;
         } catch (error) {
+          usedUrls.delete(candidate.imageUrl);
           const reason = error instanceof Error ? error.message : String(error);
           notes.push(
             `Could not download a "${entry.query}" candidate: ${reason}`,
@@ -560,7 +615,6 @@ export async function buildBrollPlan(
       options.enableLandscape || options.enableFullscreen
         ? budget.targetMin
         : 0,
-    maxCount: budget.targetMax,
     fps: input.fps,
     candidates: candidatesForSchedule,
   });
@@ -604,27 +658,258 @@ export async function buildBrollPlan(
     items.push(item);
   }
 
-  // Anything prepared but not placed is reported, so the UI can explain a low
-  // count. The scheduler already logged the ones IT refused; this only covers a
-  // plan that dropped an item for another reason.
-  for (const item of prepared) {
-    if (scheduled.droppedIds.has(item.id)) continue;
-    if (!items.some((placed) => placed.id === item.id)) {
-      skipped.push({
-        stage: "schedule",
-        ...(item.entityName ? { entity: item.entityName } : {}),
-        reason: `No exact-start slot for "${item.query}" (another picture owns its anchor frame).`,
+  let minimumFilled = false;
+  if (
+    items.length < budget.targetMin &&
+    (options.enableLandscape || options.enableFullscreen) &&
+    prepared.length > 0 &&
+    input.words.length > 0
+  ) {
+    const sourcePool = [...new Map(
+      prepared.map((source) => [source.prepared.cacheKey, source]),
+    ).values()];
+    const spacing = input.clipDuration / budget.targetMin;
+    const fillDuration = Math.max(
+      SCHEDULE_RULES.minTrimmedDuration,
+      Math.min(SCHEDULE_RULES.cardDuration, spacing - SCHEDULE_RULES.minGap),
+    );
+    const minimumStartGap = fillDuration + SCHEDULE_RULES.exitGap;
+    const finalStartLimit =
+      input.clipDuration - fillDuration - SCHEDULE_RULES.tailMargin;
+    const fallbackMoments = concretePhraseMoments(input.words, input.clipDuration, {
+      maxMoments: Math.max(budget.targetMin * 4, budget.targetMin),
+      minSpacingSeconds: Math.max(1.5, spacing * 0.45),
+    });
+    const anchorWords = fallbackMoments
+      .filter((moment) => Number.isInteger(moment.wordIndex))
+      .map((moment) => ({
+        word: input.words[moment.wordIndex],
+        index: moment.wordIndex,
+        start: moment.start,
+        query: moment.visualKeywords.join(" ").trim(),
+      }))
+      .filter(
+        (entry) =>
+          Boolean(entry.query) &&
+          Number.isFinite(entry.start) &&
+          entry.start >= 0 &&
+          entry.start <= finalStartLimit,
+      );
+    const needed = budget.targetMin - items.length;
+    const selectedAnchors: typeof anchorWords = [];
+    const usedWordIndexes = new Set<number>();
+    let previousStart = Number.NEGATIVE_INFINITY;
+    const fps = input.fps && input.fps > 0 ? input.fps : 30;
+    const frame = (seconds: number) => Math.floor(seconds * fps + 1e-6) / fps;
+
+    const selectedRanges: Array<{ start: number; end: number }> = [];
+    const canPlace = (anchor: (typeof anchorWords)[number]): boolean => {
+      const start = Number(frame(anchor.start + input.hookDuration).toFixed(3));
+      const end = Number((start + fillDuration).toFixed(3));
+      return ![...items, ...selectedRanges].some(
+        (item) =>
+          start < item.end + SCHEDULE_RULES.exitGap - 1e-6 &&
+          end > item.start - SCHEDULE_RULES.exitGap + 1e-6,
+      );
+    };
+
+    for (let slot = 0; slot < budget.targetMin && selectedAnchors.length < needed; slot += 1) {
+      const targetStart = (slot + 0.5) * spacing;
+      const remaining = needed - selectedAnchors.length - 1;
+      const latestStart = finalStartLimit - remaining * minimumStartGap;
+      const earliestStart = Number.isFinite(previousStart)
+        ? previousStart + minimumStartGap
+        : 0;
+      const candidates = anchorWords
+        .filter(
+          (entry) =>
+            !usedWordIndexes.has(entry.index) &&
+            entry.start >= earliestStart - 1e-6 &&
+            entry.start <= latestStart + 1e-6 &&
+            canPlace(entry),
+        )
+        .sort(
+          (a, b) =>
+            Math.abs(a.start - targetStart) - Math.abs(b.start - targetStart),
+        );
+      const anchor = candidates[0];
+      if (!anchor) break;
+      selectedAnchors.push(anchor);
+      usedWordIndexes.add(anchor.index);
+      previousStart = anchor.start;
+      const start = Number(frame(anchor.start + input.hookDuration).toFixed(3));
+      selectedRanges.push({
+        start,
+        end: Number((start + fillDuration).toFixed(3)),
       });
+    }
+
+    if (selectedAnchors.length < needed) {
+      for (const anchor of anchorWords) {
+        if (selectedAnchors.length >= needed) break;
+        if (
+          usedWordIndexes.has(anchor.index) ||
+          (Number.isFinite(previousStart) && anchor.start < previousStart + minimumStartGap) ||
+          !canPlace(anchor)
+        ) {
+          continue;
+        }
+        selectedAnchors.push(anchor);
+        usedWordIndexes.add(anchor.index);
+        previousStart = anchor.start;
+        const start = Number(frame(anchor.start + input.hookDuration).toFixed(3));
+        selectedRanges.push({
+          start,
+          end: Number((start + fillDuration).toFixed(3)),
+        });
+      }
+    }
+
+    if (selectedAnchors.length > 0) {
+      const fillSources = new Map<number, (typeof prepared)[number]>();
+      const seenImageUrls = new Set(sourcePool.map((source) => source.candidate.imageUrl));
+      for (const anchor of selectedAnchors) {
+        throwIfCancelled();
+        try {
+          let candidate: BrollCandidate | undefined;
+          for (const searchTerm of [anchor.query, ...stockQueryAliases(anchor.query)]) {
+            try {
+              const result = await deps.searchStock(searchTerm);
+              if (result.notes.length > 0) {
+                notes.push(...result.notes.map((note) => `${anchor.query}: ${note}`));
+              }
+              candidate = result.candidates
+                .filter(
+                  (entry) =>
+                    isUsableCardImage(entry) &&
+                    !looksTextHeavy(entry) &&
+                    !seenImageUrls.has(entry.imageUrl),
+                )
+                .map((entry) => ({
+                  entry,
+                  ...candidateChoiceScore(entry, searchTerm),
+                }))
+                .filter((entry) => entry.overlap >= 0.6)
+                .sort((a, b) => b.score - a.score)[0]?.entry;
+              if (candidate) break;
+            } catch (error) {
+              const reason = error instanceof Error ? error.message : String(error);
+              notes.push(`Stock search failed for fallback "${searchTerm}": ${reason}`);
+            }
+          }
+          if (!candidate) {
+            skipped.push({
+              stage: "search",
+              reason: `No distinct image for "${anchor.query}" or its visual alternatives.`,
+            });
+            continue;
+          }
+
+          seenImageUrls.add(candidate.imageUrl);
+          const file = await deps.download(candidate);
+          const preparedImage = {
+            ...(await deps.prepareCard(file.bytes, file.cacheKey)),
+            sourceFile: file.sourceFile,
+          };
+          const source = {
+            id: `minimum-source-${anchor.index}`,
+            kind: "landscape" as const,
+            priority: CARD_PRIORITY,
+            desiredStart: anchor.start,
+            desiredEnd: anchor.start + fillDuration,
+            candidate,
+            prepared: preparedImage,
+            query: anchor.query,
+            anchorText: anchor.word.word,
+            wordIndex: anchor.index,
+            wordStart: anchor.start,
+            relevance: 1,
+            modelStart: anchor.start,
+          };
+          fillSources.set(anchor.index, source);
+          sourcePool.push(source);
+        } catch (error) {
+          if (error instanceof RenderCancelledError || input.signal?.aborted) {
+            throw new RenderCancelledError();
+          }
+          notes.push(
+            `Could not find a distinct image for "${anchor.query}": ${describe(error)}`,
+          );
+        }
+      }
+
+      const filled = selectedAnchors.flatMap((anchor): BrollItem[] => {
+        const source = fillSources.get(anchor.index);
+        if (!source) return [];
+        const start = Number(frame(anchor.start + input.hookDuration).toFixed(3));
+        const end = Number((start + fillDuration).toFixed(3));
+        const item: BrollItem = {
+          id: `minimum-fill-${anchor.index}`,
+          kind: source.kind,
+          start,
+          end,
+          desiredStart: anchor.start,
+          desiredEnd: anchor.start + fillDuration,
+          query: source.query,
+          attribution: attributionFor(source.candidate),
+          cacheKey: source.prepared.cacheKey,
+          renderFile: source.prepared.renderFile,
+          ...(source.prepared.sourceFile
+            ? { sourceFile: source.prepared.sourceFile }
+            : {}),
+          ...(source.prepared.crop ? { crop: source.prepared.crop } : {}),
+          anchorText: anchor.word.word,
+          wordIndex: anchor.index,
+          wordStart: anchor.start,
+          relevance: source.relevance,
+          syncAction: "exact",
+        };
+        if (source.kind === "landscape") {
+          item.card = planCardRect({
+            captionBand: input.captionBand,
+            faceZones: input.faceZones,
+          });
+        }
+        return [item];
+      });
+      items.push(...filled);
+      items.sort((a, b) => a.start - b.start);
+      minimumFilled = items.length >= budget.targetMin;
+      notes.push(
+        `Added ${filled.length} B-roll placements at transcript-word anchors using ` +
+          `${sourcePool.length} distinct prepared image source(s).`,
+      );
     }
   }
 
-  for (const note of scheduled.notes) notes.push(note);
+  // Anything prepared but not placed is reported, so the UI can explain a low
+  // count. The scheduler already logged the ones IT refused; this only covers a
+  // plan that dropped an item for another reason.
+  if (!minimumFilled) {
+    for (const item of prepared) {
+      if (scheduled.droppedIds.has(item.id)) continue;
+      if (!items.some((placed) => placed.id === item.id)) {
+        skipped.push({
+          stage: "schedule",
+          ...(item.entityName ? { entity: item.entityName } : {}),
+          reason: `No exact-start slot for "${item.query}" (another picture owns its anchor frame).`,
+        });
+      }
+    }
+  }
+
+  for (const note of scheduled.notes) {
+    if (minimumFilled && note.startsWith("Only ")) continue;
+    notes.push(note);
+  }
 
   /* ------------------------- 5. exact-sync log -------------------------- */
 
   // One line per placed card, machine-readable: the render's picture #id starts
   // on `anchorText` (#wordIndex, wordStart) and is drawn at finalStart. A large
   // |delta_ms| means the model's own timing was wrong and the anchor saved it.
+  const modelStartFor = (item: BrollItem): number =>
+    byId.get(item.id)?.modelStart ?? item.wordStart ?? item.start - input.hookDuration;
   if (syncLogEnabled()) {
     for (const item of items) {
       const source = byId.get(item.id);
@@ -646,7 +931,7 @@ export async function buildBrollPlan(
           worst,
           Math.abs(
             frameDeltaMs(
-              (byId.get(item.id)?.modelStart ?? item.start) + input.hookDuration,
+              modelStartFor(item) + input.hookDuration,
               item.start,
             ),
           ),
@@ -656,22 +941,21 @@ export async function buildBrollPlan(
     log.tagged(
       `[BROLL-SYNC] summary cards=${items.length} exact=${startedExactly} truncated=${
         items.length - startedExactly
-      } dropped=${prepared.length - items.length} max_delta_ms=${maxDelta} target=${
+      } dropped=${Math.max(0, prepared.length - scheduled.items.length)} max_delta_ms=${maxDelta} minimum=${
         budget.targetMin
-      }-${budget.targetMax} below_min=${scheduled.belowMinimum}`,
+      } below_min=${items.length < budget.targetMin}`,
     );
   }
 
   const counts = {
     targetMin: budget.targetMin,
-    targetMax: budget.targetMax,
     fullscreen: items.filter((item) => item.kind === "fullscreen").length,
     landscape: items.filter((item) => item.kind === "landscape").length,
   };
 
   log.tagged(
     `[broll] Plan: ${counts.fullscreen} full-screen + ${counts.landscape} card(s) ` +
-    `(target ${counts.targetMin}-${counts.targetMax}), ${skipped.length} skipped.`,
+    `(minimum ${counts.targetMin}), ${skipped.length} skipped.`,
   );
 
   for (const skip of skipped) {

@@ -6,6 +6,7 @@ import {
   VideoRecord,
   VideoSummary,
 } from './types';
+import { sanitizePipelineOptions } from './pipeline-defaults';
 
 export type { ClipCounts };
 
@@ -264,7 +265,7 @@ export function derivePipelineStatus(facts: PipelineFacts): PipelineStatus {
     clipError,
     pipelineCancelled = false,
   } = facts;
-  const pipeline = facts.pipeline ?? DEFAULT_PIPELINE_OPTIONS;
+  const pipeline = sanitizePipelineOptions(facts.pipeline ?? DEFAULT_PIPELINE_OPTIONS);
 
   const transcriptionJob = latestJob(jobs, TRANSCRIPTION_JOB_TYPE);
   const detectionJob = latestJob(jobs, VIRAL_DETECTION_JOB_TYPE);

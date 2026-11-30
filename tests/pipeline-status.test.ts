@@ -5,7 +5,13 @@ import {
   pipelineStatusForVideo,
   countClips,
 } from '../lib/pipeline-status';
-import { DEFAULT_BROLL_OPTIONS, type ClipRecord, type VideoRecord } from '../lib/types';
+import {
+  DEFAULT_BROLL_OPTIONS,
+  DEFAULT_PIPELINE_OPTIONS,
+  type ClipRecord,
+  type PipelineOptions,
+  type VideoRecord,
+} from '../lib/types';
 
 /**
  * The pipeline stage is derived, never stored - so these tests are the contract
@@ -48,6 +54,17 @@ function video(overrides: Partial<VideoRecord>): VideoRecord {
     ...overrides,
   };
 }
+
+test('legacy saved B-roll minimums are normalized in dashboard pipeline status', () => {
+  const legacyPipeline = {
+    ...DEFAULT_PIPELINE_OPTIONS,
+    broll: { ...DEFAULT_BROLL_OPTIONS, minImages: 10, maxImages: 10 },
+  } as unknown as PipelineOptions;
+  const status = pipelineStatusForVideo(video({ pipeline: legacyPipeline }), []);
+
+  assert.equal(status.pipeline.broll.minImages, 15);
+  assert.equal('maxImages' in status.pipeline.broll, false);
+});
 
 test('a fresh upload is queued for transcription, not "failed" and not "ready"', () => {
   const status = derivePipelineStatus({

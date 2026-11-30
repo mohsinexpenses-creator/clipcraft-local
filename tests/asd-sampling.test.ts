@@ -6,8 +6,10 @@ import {
   getAsdDetectionConcurrency,
   getAsdInitialProfile,
   getAsdQualityFallbackReason,
+  getAsdShotCutFallbackReason,
   getAsdSkipFullFrameOnWideShotsEnabled,
   interpolateTracksForAnalysis,
+  shouldIncludeFullFrameForSample,
 } from "../worker/asd/sampling";
 import { buildSpeakerTimeline } from "../worker/asd/speaker";
 import type { Track } from "../worker/asd/tracker";
@@ -73,6 +75,44 @@ test("legacy fast sampling and detector shortcuts remain explicit rollback flags
   );
 });
 
+test("full-frame face scans resume after a shot cut even during wide-shot skipping", () => {
+  const recentSmallFaceFrames = 5;
+  const shotCuts = [20, 36.667, 43.667, 54.5];
+
+  for (const sampleTime of [20, 20.25, 37, 44, 55]) {
+    assert.equal(
+      shouldIncludeFullFrameForSample({
+        skipFullFrameOnWideShots: true,
+        recentSmallFaceFrames,
+        sampleTime,
+        shotCuts,
+      }),
+      true,
+      `full-frame scan should cover the cut at ${sampleTime}s`,
+    );
+  }
+  assert.equal(
+    shouldIncludeFullFrameForSample({
+      skipFullFrameOnWideShots: true,
+      recentSmallFaceFrames,
+      sampleTime: 22,
+      shotCuts,
+    }),
+    false,
+    "the extra pass ends after the 1.5s cut window",
+  );
+  assert.equal(
+    shouldIncludeFullFrameForSample({
+      skipFullFrameOnWideShots: false,
+      recentSmallFaceFrames,
+      sampleTime: 22,
+      shotCuts,
+    }),
+    true,
+    "disabling the wide-shot optimization still scans full frames",
+  );
+});
+
 test("adaptive ASD can be rolled back to the quality profile", () => {
   const plan = buildAsdSamplingPlan({ sourceWidth: 1920, adaptive: false });
   assert.equal(plan.initial.name, "quality");
@@ -132,6 +172,31 @@ test("ASD quality fallback protects missing, fleeting and undersized face eviden
       tracks: 1,
       medianSampleFaceWidth: 80,
     }),
+    null,
+  );
+});
+
+test("ASD retries quality sampling when a cut has no nearby face track", () => {
+  const beforeCut = track([
+    { t: 19.75, cx: 500, cy: 300, w: 100, mouthOpen: null, motion: 0.2 },
+  ]);
+  const afterCut = track([
+    ...[20, 20.2, 20.4, 20.6, 20.8].map((t) => ({
+      t,
+      cx: 510,
+      cy: 300,
+      w: 100,
+      mouthOpen: null,
+      motion: 0.2,
+    })),
+  ]);
+
+  assert.match(
+    getAsdShotCutFallbackReason({ shotCuts: [20], tracks: [beforeCut], duration: 60 }) ?? "",
+    /no face track reached 5 detections within 1\.00s/,
+  );
+  assert.equal(
+    getAsdShotCutFallbackReason({ shotCuts: [20], tracks: [afterCut], duration: 60 }),
     null,
   );
 });

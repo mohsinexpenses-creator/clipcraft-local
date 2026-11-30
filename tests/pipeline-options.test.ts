@@ -42,13 +42,13 @@ test('b-roll options are clamped, de-duplicated and provider-filtered', () => {
   assert.equal(resolved.autoBroll, false);
   assert.equal(resolved.enableFullscreen, false);
   assert.equal(resolved.enableLandscape, true);
-  assert.equal(resolved.minImages, 30, 'the per-60s floor/maximum is clamped');
-  assert.equal(resolved.maxImages, 30, 'max is never below min');
+  assert.equal(resolved.minImages, 30, 'the per-60s minimum setting is clamped');
+  assert.equal('maxImages' in resolved, false, 'there is no maximum image setting');
   assert.equal(resolved.sfx, true, 'unparsable flag keeps the default');
   assert.deepEqual(resolved.providerOrder, ['unsplash']);
   const minimumBroll = resolveBrollOptions({ minImages: 1, maxImages: 1 });
-  assert.equal(minimumBroll.minImages, 10, 'the per-60s target cannot be lowered below ten');
-  assert.equal(minimumBroll.maxImages, 10, 'the maximum stays at or above the required minimum');
+  assert.equal(minimumBroll.minImages, 15, 'the per-60s target cannot be lowered below fifteen');
+  assert.equal('maxImages' in minimumBroll, false, 'legacy maximum input is ignored');
   assert.deepEqual(
     resolveBrollOptions({ providerOrder: ['wikimedia', 'openverse'] }).providerOrder,
     ['pexels', 'pixabay', 'unsplash'],

@@ -92,6 +92,18 @@ test('the bundled effect files exist and are real WAV files', () => {
   assert.ok(BROLL_SFX_VOLUME > 0.2 && BROLL_SFX_VOLUME < 0.35, 'the brief pins the effect gain to 0.2-0.35');
 });
 
+test('the B-roll pop is mono 16-bit PCM at 44.1 kHz and 0.16 seconds', () => {
+  const filePath = path.join(process.cwd(), 'public', 'sfx', BROLL_SFX_FILES.enter);
+  const wav = fs.readFileSync(filePath);
+
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wav.readUInt16LE(20), 1, 'PCM encoding');
+  assert.equal(wav.readUInt16LE(22), 1, 'mono');
+  assert.equal(wav.readUInt32LE(24), 44100, 'sample rate');
+  assert.equal(wav.readUInt16LE(34), 16, 'bits per sample');
+  assert.equal(wav.readUInt32LE(40), Math.round(44100 * 0.16) * 2, '0.16 seconds of mono PCM');
+});
+
 test('pre-mixes cues into one timed PCM track without allocating delayed silence per cue', () => {
   const filePath = path.join(process.cwd(), 'public', 'sfx', BROLL_SFX_FILES.enter);
   const wav = buildBrollSfxWav([

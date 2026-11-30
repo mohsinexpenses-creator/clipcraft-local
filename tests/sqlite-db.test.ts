@@ -369,7 +369,7 @@ function makeBrollPlan(): BrollPlan {
       },
     ],
     skipped: [],
-    counts: { targetMin: 10, targetMax: 15, fullscreen: 0, landscape: 1 },
+    counts: { targetMin: 15, fullscreen: 0, landscape: 1 },
   };
 }
 

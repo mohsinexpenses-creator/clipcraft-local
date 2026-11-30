@@ -55,8 +55,11 @@ import {
   getAdaptiveAsdSamplingEnabled,
   getAsdDetectionConcurrency,
   getAsdInitialProfile,
+  getAsdQualityFallbackReason,
+  getAsdShotCutFallbackReason,
   getAsdSkipFullFrameOnWideShotsEnabled,
   interpolateTracksForAnalysis,
+  shouldIncludeFullFrameForSample,
   type AsdSamplingProfile,
 } from "./sampling";
 import {
@@ -65,6 +68,7 @@ import {
   getAsdSourceIdentity,
   readAsdResultCache,
   readAsdSourceProfile,
+  writeAsdSourceProfile,
   writeAsdResultCache,
 } from "./cache";
 
@@ -1069,11 +1073,8 @@ async function analyzeSampledFrames(
         frames.length,
         batchStart + boundedDetectionConcurrency,
       );
-      // Wait for three recent small-face frames before dropping the full-frame
-      // pass. A miss resets the streak, so close-ups and scene changes return to
-      // the conservative all-pass detector immediately.
-      const includeFullFrame =
-        !skipFullFrameOnWideShots || recentSmallFaceFrames < 3;
+        // The full-frame pass may be skipped on established wide shots, but never
+        // during the first 1.5s of a new shot where a close-up can straddle a tile seam.
       const detectionStartedAt = measureTimings ? Date.now() : 0;
       let detected: DetectedSampleFrame[];
       try {
@@ -1081,6 +1082,12 @@ async function analyzeSampledFrames(
           Array.from({ length: batchEnd - batchStart }, (_, offset) => {
             const index = batchStart + offset;
             if (signal?.aborted) throw new RenderCancelledError();
+            const includeFullFrame = shouldIncludeFullFrameForSample({
+              skipFullFrameOnWideShots,
+              recentSmallFaceFrames,
+              sampleTime: index / sampleFps,
+              shotCuts,
+            });
             return decodeAndDetectSampleFrame(
               frames[index],
               index,
@@ -1560,8 +1567,8 @@ export async function detectSpeakerTimeline(
       );
     }
 
-    const profile = initial;
-    const analysis = await analyzeSampledFrames(
+    let profile = initial;
+    let analysis = await analyzeSampledFrames(
       frames,
       sampleFps,
       videoWidth,
@@ -1575,7 +1582,59 @@ export async function detectSpeakerTimeline(
       personSettings,
     );
 
-    // Single-attempt policy: no higher-quality re-extraction or second YuNet pass.
+    const qualityRetryReason =
+      getAsdQualityFallbackReason({
+        framesTotal: frames.length,
+        framesWithFaces: analysis.framesUsed,
+        tracks: analysis.tracks.length,
+        medianSampleFaceWidth: medianOf(analysis.faceWidthsSample),
+      }) ??
+      getAsdShotCutFallbackReason({
+        shotCuts: shotCutSettings.enabled ? shotCuts : [],
+        tracks: analysis.tracks,
+        duration,
+      });
+    if (samplingPlan.qualityFallback && qualityRetryReason) {
+      const quality = samplingPlan.qualityFallback;
+      let qualityFrames: string[] = [];
+      log.detail(
+        `ASD · retrying ${quality.maxFps}fps quality sampling because ${qualityRetryReason}`,
+      );
+      try {
+        const sampled = await sampleWithProfile(quality, "frames-quality-fallback");
+        qualityFrames = sampled.frames;
+        const qualityAnalysis = await analyzeSampledFrames(
+          qualityFrames,
+          sampled.fps,
+          videoWidth,
+          runtime,
+          options.signal,
+          options.onStageTiming,
+          detectionConcurrency,
+          skipFullFrameOnWideShots,
+          shotCutSettings.enabled ? shotCuts : [],
+          personRuntime,
+          personSettings,
+        );
+        cleanupSampledFrames(path.dirname(frames[0]));
+        frames = qualityFrames;
+        sampleFps = sampled.fps;
+        sampleWidth = quality.sampleWidth;
+        analysis = qualityAnalysis;
+        profile = quality;
+        writeAsdSourceProfile(cacheSettings, sourceIdentity, "quality");
+      } catch (error) {
+        if (error instanceof RenderCancelledError || options.signal?.aborted) {
+          throw new RenderCancelledError();
+        }
+        if (qualityFrames.length > 0) {
+          cleanupSampledFrames(path.dirname(qualityFrames[0]));
+        }
+        log.warn(
+          `ASD quality retry failed (${toErrorMessage(error)}); keeping the initial sampling result.`,
+        );
+      }
+    }
 
     analysis.tracks = includePersistentCoVisibleCompanions(
       analysis.tracks,

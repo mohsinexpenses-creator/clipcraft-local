@@ -27,8 +27,8 @@ import {
 export const OPTION_LIMITS = {
   clipCount: { min: 1, max: 25 },
   minClipDuration: { min: 5, max: 600 },
-  /** Images per 60 s of clip (the UI label; the worker scales them per clip). */
-  brollImages: { min: 10, max: 30 },
+  /** Minimum images per 60 s of clip; there is no configured maximum. */
+  brollImages: { min: 15, max: 30 },
 } as const;
 
 /** Stock providers a landscape card may come from, in the default order. */
@@ -139,17 +139,6 @@ export function resolveBrollOptions(partial?: unknown): BrollOptions {
       OPTION_LIMITS.brollImages.max
     )
   );
-  const maxImages = Math.max(
-    minImages,
-    Math.round(
-      clampNumber(
-        source.maxImages,
-        DEFAULT_BROLL_OPTIONS.maxImages,
-        OPTION_LIMITS.brollImages.min,
-        OPTION_LIMITS.brollImages.max
-      )
-    )
-  );
   const requestedOrder = Array.isArray(source.providerOrder)
     ? source.providerOrder.filter(
         (entry): entry is BrollProviderId =>
@@ -163,7 +152,6 @@ export function resolveBrollOptions(partial?: unknown): BrollOptions {
     enableFullscreen: readFlag(source.enableFullscreen, DEFAULT_BROLL_OPTIONS.enableFullscreen),
     enableLandscape: readFlag(source.enableLandscape, DEFAULT_BROLL_OPTIONS.enableLandscape),
     minImages,
-    maxImages,
     sfx: readFlag(source.sfx, DEFAULT_BROLL_OPTIONS.sfx),
     providerOrder: providerOrder.length
       ? providerOrder
@@ -203,7 +191,6 @@ export function isPipelineOptionsEqual(a: PipelineOptions | undefined, b: Pipeli
     a.broll.enableFullscreen === b.broll.enableFullscreen &&
     a.broll.enableLandscape === b.broll.enableLandscape &&
     a.broll.minImages === b.broll.minImages &&
-    a.broll.maxImages === b.broll.maxImages &&
     a.broll.sfx === b.broll.sfx &&
     a.broll.providerOrder.join(',') === b.broll.providerOrder.join(',')
   );

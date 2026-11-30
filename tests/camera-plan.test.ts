@@ -313,6 +313,28 @@ test('a source cut switches the crop on the exact cut frame, anchored after the 
   assert.deepEqual(positionAtPath(camera, 10), { x: after.x, y: after.y });
 });
 
+test('a post-cut face detected within the grace window is framed on the cut frame', () => {
+  const previousSpeaker = track(1, 10, () => ({ cx: 700, cy: 400, w: 120 }));
+  const nextSpeaker = track(2, 20, () => ({ cx: 1400, cy: 430, w: 240 }));
+  nextSpeaker.points = nextSpeaker.points.filter((point) => point.t >= 10.25);
+
+  const single = plan(
+    asd(
+      [previousSpeaker, nextSpeaker],
+      [
+        { trackId: 1, t0: 0, t1: 10 },
+        { trackId: 2, t0: 10.25, t1: 20 },
+      ],
+      [10],
+    ),
+  );
+  const cut = single.camera!.cuts?.find((entry) => entry.t >= 10 - 1e-6);
+
+  assert.ok(cut, 'the camera switches at the source cut, not the later run start');
+  assert.equal(cut!.t, 10);
+  assert.ok(cut!.x > single.camera!.x0 + 300, 'the cut frames the new face');
+});
+
 test('a speaker run that spans a cut becomes two runs (a new anchor per shot)', () => {
   const runs = buildSpeakerRuns([{ trackId: 1, t0: 0, t1: 10 }], [4, 7]);
   assert.deepEqual(

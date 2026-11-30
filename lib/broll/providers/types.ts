@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BrollAttribution, BrollProviderId } from "../../types";
+import { syncTokenMatches } from "../sync";
 
 /**
  * One image as a provider returned it - before any download or crop.
@@ -114,7 +115,7 @@ const CHOICE_STOPWORDS = new Set([
  * Providers return whatever fits the search string, including 600 px test
  * images, text-heavy posters and several near-identical frames of the same
  * scene. The score rewards the words of the keyword appearing in the photo's
- * own title/tags, and the caller rejects anything without overlap at all.
+ * own title/tags, and the caller rejects candidates that miss most of the phrase.
  */
 export function candidateChoiceScore(
   candidate: BrollCandidate,
@@ -132,8 +133,8 @@ export function candidateChoiceScore(
     .join(" ")
     .toLowerCase()
     .replace(/[^a-z0-9 ]+/g, " ");
-  const words = new Set(haystack.split(/\s+/).filter(Boolean));
-  const overlap = tokens.filter((token) => words.has(token)).length;
+  const words = haystack.split(/\s+/).filter(Boolean);
+  const overlap = tokens.filter((token) => words.some((word) => syncTokenMatches(token, word))).length;
 
   // A landscape source wider than the card is a bonus; a portrait-ish source is
   // wrong for this slot even when the provider called it landscape.

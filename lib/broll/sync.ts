@@ -43,7 +43,8 @@ const STOPWORDS = new Set([
   "that", "the", "their", "theirs", "them", "themselves", "then", "there",
   "these", "they", "this", "those", "through", "to", "too", "under", "until",
   "up", "very", "was", "we", "were", "what", "when", "where", "which", "while",
-  "who", "whom", "why", "will", "with", "would", "you", "your", "yours",
+  "who", "whom", "why", "will", "with", "word", "words", "would", "you", "your", "yours",
+  "sunday",
   "yourself", "yourselves", "s", "t", "re", "ve", "ll", "d", "m",
 ]);
 
@@ -68,6 +69,7 @@ export function syncTokenMatches(a: string, b: string): boolean {
   if (!a || !b) return false;
   const strip = (word: string) => {
     if (word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+    if (word.endsWith("ees")) return word.slice(0, -1);
     // Plurals: "cars" -> "car", "houses" -> "house". The first branch must not
     // swallow the "s" of a "-se" word, which is why it excludes "ses".
     if (word.endsWith("ses")) return word.slice(0, -1);
@@ -254,7 +256,8 @@ export function frameDeltaMs(
  * for "visited").
  */
 const ACTION_WORDS = new Set([
-  "visited", "visit", "went", "gone", "going", "said", "says", "told", "tell",
+  "visited", "visit", "went", "gone", "going", "said", "says", "saying", "told", "tell",
+  "like", "telling",
   "asked", "asking", "think", "thought", "thinking", "know", "knew", "knows",
   "want", "wanted", "wants", "need", "needed", "needs", "look", "looked",
   "looking", "get", "got", "getting", "make", "made", "making", "take", "took",
@@ -268,7 +271,13 @@ const ACTION_WORDS = new Set([
 
 /** A token that can carry a picture on its own. */
 function isPictureToken(token: string): boolean {
-  return Boolean(token) && !isStopword(token) && !ACTION_WORDS.has(token) && token.length >= 3;
+  return (
+    Boolean(token) &&
+    !isStopword(token) &&
+    !ACTION_WORDS.has(token) &&
+    token.length >= 3 &&
+    !/\d/.test(token)
+  );
 }
 
 /**
@@ -289,27 +298,25 @@ export function concreteFallbackKeywords(
 }> {
   const maxMoments = Math.max(0, options.maxMoments ?? 6);
   const minSpacing = Math.max(0, options.minSpacingSeconds ?? 10);
-  const out: Array<{
+  const candidates: Array<{
+    index: number;
+    priority: number;
     visualKeywords: string[];
     start: number;
     end: number;
     anchorText: string;
     wordIndex: number;
   }> = [];
-  if (maxMoments === 0 || words.length === 0) return out;
+  if (maxMoments === 0 || words.length === 0) return candidates;
 
   const clean = (value: string) => value.replace(/[^A-Za-z0-9'-]/g, "");
   const seen = new Set<string>();
-  const taken = new Set<number>();
-  let lastStart = Number.NEGATIVE_INFINITY;
-
-  const place = (index: number, keyword: string): void => {
+  const addCandidate = (index: number, keyword: string, priority: number): void => {
     const start = Math.max(0, Math.min(clipDuration, words[index].start));
     if (start >= clipDuration) return;
-    if (start - lastStart < minSpacing) return;
-    lastStart = start;
-    taken.add(index);
-    out.push({
+    candidates.push({
+      index,
+      priority,
       visualKeywords: [keyword],
       start,
       end: Math.min(clipDuration, start + 1.5),
@@ -329,7 +336,7 @@ export function concreteFallbackKeywords(
   };
 
   // Pass 1: proper nouns, kept as the phrase they appear in ("Eiffel Tower").
-  for (let index = 0; index < words.length && out.length < maxMoments; index += 1) {
+  for (let index = 0; index < words.length; index += 1) {
     if (!isProperNoun(index)) continue;
     const tokens = syncTokens(words[index].word);
     if (seen.has(tokens[0])) continue;
@@ -343,12 +350,11 @@ export function concreteFallbackKeywords(
       ? `${clean(words[index].word)} ${clean(next.word)}`
       : clean(words[index].word);
     seen.add(tokens[0]);
-    place(index, phrase);
+    addCandidate(index, phrase, 1);
   }
 
   // Pass 2: content words, in a 1-2 word phrase, for the rest of the clip.
-  for (let index = 0; index < words.length && out.length < maxMoments; index += 1) {
-    if (taken.has(index)) continue;
+  for (let index = 0; index < words.length; index += 1) {
     const tokens = syncTokens(words[index].word);
     if (tokens.length !== 1 || !isPictureToken(tokens[0]) || seen.has(tokens[0])) continue;
     const phrase = [clean(words[index].word)];
@@ -360,10 +366,54 @@ export function concreteFallbackKeywords(
     const keyword = phrase.join(" ").trim();
     if (!isPlausibleFallbackKeyword(keyword)) continue;
     seen.add(tokens[0]);
-    place(index, keyword);
+    addCandidate(index, keyword, 0);
   }
 
-  return out.sort((a, b) => a.start - b.start);
+  const sortedCandidates = candidates.sort((a, b) => a.start - b.start);
+  let latestFeasibleStart = Number.NEGATIVE_INFINITY;
+  let feasibleCount = 0;
+  for (const candidate of sortedCandidates) {
+    if (candidate.start < latestFeasibleStart + minSpacing - 1e-6) continue;
+    feasibleCount += 1;
+    latestFeasibleStart = candidate.start;
+  }
+  const targetCount = Math.min(maxMoments, feasibleCount);
+  const selected: typeof candidates = [];
+  let lastStart = Number.NEGATIVE_INFINITY;
+
+  for (let slot = 0; slot < targetCount; slot += 1) {
+    const targetStart = ((slot + 0.5) / targetCount) * clipDuration;
+    const remaining = targetCount - slot - 1;
+    const latestStart = clipDuration - remaining * minSpacing;
+    const eligible = sortedCandidates.filter(
+      (candidate) =>
+        !selected.includes(candidate) &&
+        candidate.start >= lastStart + minSpacing - 1e-6 &&
+        candidate.start <= latestStart + 1e-6,
+    );
+    const beforeTarget = eligible.filter((candidate) => candidate.start <= targetStart + 1e-6);
+    const next = (beforeTarget.length > 0 ? beforeTarget : eligible).sort(
+      (a, b) =>
+        (beforeTarget.length > 0
+          ? a.start - b.start
+          : Math.abs(a.start - targetStart) - Math.abs(b.start - targetStart)) ||
+        b.priority - a.priority ||
+        a.start - b.start,
+    )[0];
+    if (!next) break;
+    selected.push(next);
+    lastStart = next.start;
+  }
+
+  return selected
+    .map((moment) => ({
+      visualKeywords: moment.visualKeywords,
+      start: moment.start,
+      end: moment.end,
+      anchorText: moment.anchorText,
+      wordIndex: moment.wordIndex,
+    }))
+    .sort((a, b) => a.start - b.start);
 }
 
 /**

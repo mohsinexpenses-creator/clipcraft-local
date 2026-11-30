@@ -343,8 +343,8 @@ export function AutomationPanel({
                 <Tooltip>
                   <TooltipTrigger render={<span className="cursor-help text-[10px] text-muted-foreground">⌾</span>} />
                   <TooltipContent>
-                    Scaled to the clip length: a 60 s clip targets 10–15 images. Images are never padded
-                    with irrelevant photos to hit the minimum.
+                    Minimum images scaled to clip length: 15 per 60 seconds. Each image stays anchored
+                    to the spoken word it illustrates.
                   </TooltipContent>
                 </Tooltip>
               </Label>
@@ -354,25 +354,6 @@ export function AutomationPanel({
                   value={value.broll.minImages}
                   onCommit={(minImages) => patchBroll({ minImages })}
                   min={OPTION_LIMITS.brollImages.min}
-                  max={value.broll.maxImages}
-                  disabled={busy || !value.broll.autoBroll}
-                />
-              </div>
-            </div>
-            <div className="flex items-center justify-between gap-3 rounded-xl border bg-background/60 px-3 py-2">
-              <Label htmlFor="broll-max-images" className="flex items-center gap-1.5 text-[12px] font-medium">
-                Max images / 60 s
-                <Tooltip>
-                  <TooltipTrigger render={<span className="cursor-help text-[10px] text-muted-foreground">⌾</span>} />
-                  <TooltipContent>Never more than one image per 4 s, so each stays readable.</TooltipContent>
-                </Tooltip>
-              </Label>
-              <div className="w-16">
-                <NumberField
-                  id="broll-max-images"
-                  value={value.broll.maxImages}
-                  onCommit={(maxImages) => patchBroll({ maxImages })}
-                  min={value.broll.minImages}
                   max={OPTION_LIMITS.brollImages.max}
                   disabled={busy || !value.broll.autoBroll}
                 />

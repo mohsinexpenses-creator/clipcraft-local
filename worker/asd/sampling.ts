@@ -104,6 +104,19 @@ export function getAsdSkipFullFrameOnWideShotsEnabled(
   return !isExplicitlyDisabled(env.ASD_SKIP_FULL_FRAME_ON_WIDE_SHOTS);
 }
 
+/** Keep the full-frame pass through a new shot, where tile-only scans can miss a close-up at a tile seam. */
+export function shouldIncludeFullFrameForSample(input: {
+  skipFullFrameOnWideShots: boolean;
+  recentSmallFaceFrames: number;
+  sampleTime: number;
+  shotCuts: readonly number[];
+}): boolean {
+  if (!input.skipFullFrameOnWideShots || input.recentSmallFaceFrames < 3) return true;
+  return input.shotCuts.some(
+    (cut) => input.sampleTime >= cut - 1e-6 && input.sampleTime - cut <= 1.5 + 1e-6,
+  );
+}
+
 /** Clamp a sampled width exactly like FFmpeg's even-sized scale input. */
 export function asdSampleWidth(limit: number, sourceWidth: number): number {
   return Math.max(160, Math.min(limit, Math.floor(sourceWidth / 2) * 2));
@@ -191,6 +204,32 @@ export function getAsdQualityFallbackReason(quality: AsdSampleQuality): string |
     return `median sampled face was only ${Math.round(quality.medianSampleFaceWidth)}px`;
   }
   return null;
+}
+
+/** A cut with no nearby face point is a high-risk miss for the lower-rate pass. */
+export function getAsdShotCutFallbackReason(input: {
+  shotCuts: readonly number[];
+  tracks: readonly Track[];
+  duration: number;
+  maxDetectionDelaySeconds?: number;
+  minDetectionsAfterCut?: number;
+}): string | null {
+  const maxDelay = Math.max(0, input.maxDetectionDelaySeconds ?? 1);
+  const minDetections = Math.max(1, Math.floor(input.minDetectionsAfterCut ?? 5));
+  const missingCuts = input.shotCuts.filter((cut) => {
+    if (!Number.isFinite(cut) || cut < 0 || cut + maxDelay > input.duration + 1e-6) {
+      return false;
+    }
+    return !input.tracks.some(
+      (track) =>
+        track.points.filter(
+          (point) => point.t >= cut - 1e-6 && point.t <= cut + maxDelay + 1e-6,
+        ).length >= minDetections,
+    );
+  });
+  return missingCuts.length > 0
+    ? `no face track reached ${minDetections} detections within ${maxDelay.toFixed(2)}s after ${missingCuts.length} shot cut(s)`
+    : null;
 }
 
 function between(a: number, b: number, fraction: number): number {

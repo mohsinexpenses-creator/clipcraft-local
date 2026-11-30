@@ -78,8 +78,8 @@ test("ASD cache key includes immutable source metadata, clip window, and detecto
 });
 
 test("ASD cache version invalidates speaker timelines after cadence changes", () => {
-  // 10 invalidates results after the shot-scoped speaker evidence change.
-  assert.equal(ASD_CACHE_VERSION, 10);
+  // 12 invalidates results after shot-aware sampling and the cut-local quality retry.
+  assert.equal(ASD_CACHE_VERSION, 12);
 });
 
 test("ASD result and source-quality caches are reusable and opt-out safely", () => {

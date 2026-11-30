@@ -69,7 +69,7 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `\nImages: ${plan.items.length} (target ${plan.counts.targetMin}–${plan.counts.targetMax}) · ` +
+    `\nImages: ${plan.items.length} (minimum ${plan.counts.targetMin}) · ` +
       `full-screen ${plan.counts.fullscreen} · cards ${plan.counts.landscape}`
   );
   console.log(`Timeline: ${plan.clipDuration.toFixed(1)}s clip + ${plan.hookDuration.toFixed(1)}s hook replay`);

@@ -22,28 +22,26 @@ function card(id: string, start: number, end: number, priority = 1): BrollCandid
   return { id, kind: 'landscape', desiredStart: start, desiredEnd: end, priority };
 }
 
-test('image budget scales from the per-60s numbers', () => {
-  assert.deepEqual(brollImageBudget(60, 10, 15), { targetMin: 10, targetMax: 15 });
-  assert.deepEqual(brollImageBudget(30, 10, 15), { targetMin: 5, targetMax: 7 });
-  assert.deepEqual(brollImageBudget(120, 10, 15), { targetMin: 20, targetMax: 30 });
-  assert.deepEqual(brollImageBudget(0, 10, 15), { targetMin: 1, targetMax: 1 });
-  // Garbage never produces an impossible range.
-  assert.deepEqual(brollImageBudget(60, 40, 2), { targetMin: 40, targetMax: 40 });
+test('image minimum scales from images per 60 seconds with no maximum target', () => {
+  assert.deepEqual(brollImageBudget(60, 15), { targetMin: 15 });
+  assert.deepEqual(brollImageBudget(30, 15), { targetMin: 8 });
+  assert.deepEqual(brollImageBudget(120, 15), { targetMin: 30 });
+  assert.deepEqual(brollImageBudget(0, 15), { targetMin: 1 });
+  assert.deepEqual(brollImageBudget(60, 40), { targetMin: 40 });
 });
 
-test('nothing is ever scheduled inside the hook replay window', () => {
+test('the scheduled word time includes the hook once and is ready for rendering', () => {
   const result = scheduleBroll({
     clipDuration: 60,
     hookDuration: 4,
     minCount: 1,
-    maxCount: 15,
-    candidates: [fullscreen('hook-mention', 0, 3), card('early', 0.5, 3)],
+    candidates: [card('early', 0.5, 3)],
   });
 
   assert.ok(result.items.length >= 1);
-  for (const item of result.items) {
-    assert.ok(item.start >= 4, `item ${item.id} starts at ${item.start}, inside the hook`);
-  }
+  const item = result.items.find((candidate) => candidate.id === 'early');
+  assert.ok(item);
+  assert.equal(item.start, 4.5, 'the hook offset is already included for the rendered timeline');
 });
 
 test('a full-screen image beats a landscape card and starts never move', () => {
@@ -55,7 +53,6 @@ test('a full-screen image beats a landscape card and starts never move', () => {
     clipDuration: 60,
     hookDuration: 0,
     minCount: 1,
-    maxCount: 15,
     candidates: [card('card', 10, 14), fullscreen('entity', 10.5, 13.5)],
   });
 
@@ -81,7 +78,6 @@ test('a conflict truncates the previous card to the exit gap instead of moving a
     clipDuration: 60,
     hookDuration: 0,
     minCount: 0,
-    maxCount: 5,
     candidates: [card('early', 5, 9, 1), fullscreen('later', 7, 10, 9)],
   });
   const early = result.items.find((item) => item.id === 'early');
@@ -97,7 +93,6 @@ test('a card that cannot survive the 1.2 s minimum is dropped, the winner keeps 
     clipDuration: 60,
     hookDuration: 0,
     minCount: 0,
-    maxCount: 5,
     candidates: [card('stub', 5, 6), fullscreen('winner', 5.6, 9)],
   });
   assert.deepEqual(result.items.map((item) => item.id), ['winner']);
@@ -112,7 +107,6 @@ test('items last between 2.5 and 4 seconds and keep the 1.5 second gap', () => {
     clipDuration: 60,
     hookDuration: 2,
     minCount: 10,
-    maxCount: 15,
     candidates,
   });
 
@@ -120,7 +114,7 @@ test('items last between 2.5 and 4 seconds and keep the 1.5 second gap', () => {
     const duration = item.end - item.start;
     assert.ok(duration >= SCHEDULE_RULES.minDuration - 1e-6, `duration ${duration} too short`);
     assert.ok(duration <= SCHEDULE_RULES.maxDuration + 1e-6, `duration ${duration} too long`);
-    assert.ok(item.start >= 2, 'after the hook');
+    assert.ok(item.start >= 2, 'the scheduled timeline is after the hook');
   }
   for (let i = 1; i < result.items.length; i += 1) {
     const gap = result.items[i].start - result.items[i - 1].end;
@@ -128,34 +122,19 @@ test('items last between 2.5 and 4 seconds and keep the 1.5 second gap', () => {
   }
 });
 
-test('a 60 second clip can host 10-15 images, and maxCount is a hard ceiling', () => {
+test('a 60 second clip keeps all eligible exact-start candidates above the target', () => {
   const candidates = Array.from({ length: 40 }, (_, index) =>
     card(`c${index}`, index * 2.5, index * 2.5 + 3)
   );
   const result = scheduleBroll({
     clipDuration: 60,
     hookDuration: 0,
-    minCount: 10,
-    maxCount: 15,
+    minCount: 15,
     candidates,
   });
-  // Capacity is physical: 3 s images + 1.5 s gaps fit ~13 into 60 s, and the
-  // scheduler must never exceed the configured maximum of 15.
-  assert.ok(result.items.length >= 10, `only ${result.items.length} images placed`);
-  assert.ok(result.items.length <= 15, `the maximum was exceeded: ${result.items.length}`);
+  assert.ok(result.items.length >= 15, `only ${result.items.length} images placed`);
+  assert.ok(result.items.length > 15, 'the minimum target is not a hard maximum');
   assert.equal(result.belowMinimum, false);
-
-  const limited = scheduleBroll({
-    clipDuration: 60,
-    hookDuration: 0,
-    minCount: 10,
-    maxCount: 5,
-    candidates,
-  });
-  assert.equal(limited.items.length, 5);
-  // A minimum larger than the maximum is impossible, so it is clamped - the plan
-  // can never claim to be short of a minimum it could not reach anyway.
-  assert.equal(limited.belowMinimum, false);
 });
 
 test('longer mentions are trimmed to the 4 s maximum instead of being dropped', () => {
@@ -163,7 +142,6 @@ test('longer mentions are trimmed to the 4 s maximum instead of being dropped', 
     clipDuration: 60,
     hookDuration: 0,
     minCount: 1,
-    maxCount: 5,
     candidates: [fullscreen('long', 5, 20)],
   });
   assert.equal(result.items.length, 1);
@@ -176,7 +154,6 @@ test('mentions shorter than one image duration are moved, not stretched into a w
     clipDuration: 60,
     hookDuration: 0,
     minCount: 1,
-    maxCount: 5,
     candidates: [fullscreen('blink', 30, 30.4)],
   });
   assert.equal(result.items.length, 1);
@@ -184,7 +161,7 @@ test('mentions shorter than one image duration are moved, not stretched into a w
 });
 
 test('an empty or too-short clip returns no items and says why', () => {
-  const empty = scheduleBroll({ clipDuration: 60, hookDuration: 0, minCount: 10, maxCount: 15, candidates: [] });
+  const empty = scheduleBroll({ clipDuration: 60, hookDuration: 0, minCount: 15, candidates: [] });
   assert.equal(empty.items.length, 0);
   assert.equal(empty.belowMinimum, true);
   assert.ok(empty.notes.length >= 1);
@@ -193,7 +170,6 @@ test('an empty or too-short clip returns no items and says why', () => {
     clipDuration: 1,
     hookDuration: 0,
     minCount: 1,
-    maxCount: 5,
     candidates: [card('c', 0, 1)],
   });
   assert.equal(tiny.items.length, 0);
@@ -205,7 +181,6 @@ test('dense conflicting candidates: the highest relevance keeps the slot, the re
     clipDuration: 30,
     hookDuration: 3,
     minCount: 8,
-    maxCount: 15,
     candidates: [
       fullscreen('a', 4, 8, 10),
       fullscreen('b', 4, 8, 9),
@@ -223,7 +198,7 @@ test('dense conflicting candidates: the highest relevance keeps the slot, the re
   }
   const winner = result.items.find((item) => item.id === 'a');
   assert.ok(winner, 'the highest-priority candidate must be placed');
-  assert.equal(winner.start, 7, 'final timeline includes the three-second hook replay, unmoved');
+  assert.equal(winner.start, 7, 'scheduled time includes the hook once');
   for (const item of result.items) {
     assert.equal(
       item.start,
@@ -238,12 +213,11 @@ test('the output is ordered by time and carries the mention window for review', 
     clipDuration: 30,
     hookDuration: 1.5,
     minCount: 2,
-    maxCount: 5,
     candidates: [card('late', 20, 24), fullscreen('early', 5, 8)],
   });
   assert.deepEqual(result.items.map((item) => item.id), ['early', 'late']);
   const early = result.items[0];
   assert.equal(early.desiredStart, 5);
   assert.equal(early.desiredEnd, 8);
-  assert.ok(early.start >= 1.5);
+  assert.equal(early.start, 6.5, 'review timing matches the rendered timeline');
 });

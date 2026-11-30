@@ -67,10 +67,8 @@ export interface BrollOptions {
   enableFullscreen: boolean;
   /** Whether keyword images may be shown as landscape cards. */
   enableLandscape: boolean;
-  /** Minimum images per 60 s of clip (10 at 60 s by default). */
+  /** Minimum images per 60 s of clip (15 at 60 s by default). */
   minImages: number;
-  /** Maximum images per 60 s of clip (15 at 60 s by default). */
-  maxImages: number;
   /** Mix the bundled whoosh/pop sound effects at each item's in/out. */
   sfx: boolean;
   /** Stock provider order for landscape cards (Wikipedia is entities only). */
@@ -81,8 +79,7 @@ export const DEFAULT_BROLL_OPTIONS: BrollOptions = {
   autoBroll: true,
   enableFullscreen: true,
   enableLandscape: true,
-  minImages: 10,
-  maxImages: 15,
+  minImages: 15,
   sfx: true,
   providerOrder: ["pexels", "pixabay", "unsplash"],
 };
@@ -193,7 +190,6 @@ export interface BrollPlan {
   skipped: BrollSkip[];
   counts: {
     targetMin: number;
-    targetMax: number;
     fullscreen: number;
     landscape: number;
   };
