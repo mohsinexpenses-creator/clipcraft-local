@@ -283,8 +283,50 @@ test('an unassigned speaker span follows the live face when the previous face le
   );
 
   assert.ok(fallbackLock, 'the visible face gets a camera lock');
-  assert.equal(fallbackLock.start, 5);
+  assert.ok(fallbackLock.start >= 5 && fallbackLock.start <= 5.25, `lock begins as the face becomes uniquely visible (${fallbackLock.start})`);
   assert.equal(fallbackLock.until, 10);
+});
+
+test('an unassigned span does not choose a listener when multiple faces are visible', () => {
+  const first = track(1, 10, () => ({ cx: 400, cy: 420 }));
+  first.points = first.points.filter((point) => point.t < 5);
+  const listenerA = track(2, 10, () => ({ cx: 1100, cy: 420 }));
+  listenerA.points = listenerA.points.filter((point) => point.t >= 5);
+  const listenerB = track(3, 10, () => ({ cx: 1500, cy: 420 }));
+  listenerB.points = listenerB.points.filter((point) => point.t >= 5);
+
+  const single = plan(asd(
+    [first, listenerA, listenerB],
+    [
+      { trackId: 1, t0: 0, t1: 5 },
+      { trackId: null, t0: 5, t1: 10 },
+    ],
+  ));
+
+  assert.ok(
+    !single.cameraPlan!.runs.some((run) => run.trackId === listenerA.id || run.trackId === listenerB.id),
+    'neither listener becomes a camera target while multiple faces are visible',
+  );
+});
+
+test('a sole visible listener is framed when the labeled speaker is absent', () => {
+  const speaker = track(1, 10, () => ({ cx: 400, cy: 420 }));
+  speaker.points = speaker.points.filter((point) => point.t < 5);
+  const listener = track(2, 10, () => ({ cx: 1500, cy: 420 }));
+  listener.points = listener.points.filter((point) => point.t >= 5);
+
+  const single = plan(asd(
+    [speaker, listener],
+    [
+      { trackId: 1, t0: 0, t1: 5 },
+      { trackId: 1, t0: 5, t1: 10 },
+    ],
+  ));
+
+  assert.ok(
+    single.cameraPlan!.runs.some((run) => run.trackId === listener.id),
+    'the only live face becomes the camera target even though ASD still labels the absent speaker',
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -333,6 +375,53 @@ test('a post-cut face detected within the grace window is framed on the cut fram
   assert.ok(cut, 'the camera switches at the source cut, not the later run start');
   assert.equal(cut!.t, 10);
   assert.ok(cut!.x > single.camera!.x0 + 300, 'the cut frames the new face');
+});
+
+test('a source-cut fallback never centers a listener when multiple faces are visible', () => {
+  const openingSpeaker = track(1, 5, () => ({ cx: 400, cy: 420 }));
+  const nextSpeaker = track(2, 10, () => ({ cx: 1500, cy: 420 }));
+  nextSpeaker.points = nextSpeaker.points.filter((point) => point.t >= 6);
+  const listenerA = track(3, 10, () => ({ cx: 300, cy: 420 }));
+  listenerA.points = listenerA.points.filter((point) => point.t >= 5 && point.t <= 5.25);
+  const listenerB = track(4, 10, () => ({ cx: 900, cy: 420 }));
+  listenerB.points = listenerB.points.filter((point) => point.t >= 5 && point.t <= 5.25);
+
+  const single = plan(asd(
+    [openingSpeaker, nextSpeaker, listenerA, listenerB],
+    [
+      { trackId: 1, t0: 0, t1: 5 },
+      { trackId: 2, t0: 6, t1: 10 },
+    ],
+    [5],
+  ));
+  const cut = single.camera!.cuts?.find((entry) => Math.abs(entry.t - 5) < 1e-6);
+
+  assert.ok(cut, 'the new shot has a hard crop position');
+  assert.ok(cut!.x > 700, `the crop uses the active speaker anchor, not either listener (${cut!.x})`);
+});
+
+test('a sole face appearing at a later shot cut is re-anchored on that cut', () => {
+  const previous = track(10, 23, () => ({ cx: 466, cy: 432, w: 175 }));
+  previous.points = previous.points.filter((point) => point.t >= 20 && point.t < 22.5);
+  const next = track(1, 30, () => ({ cx: 1300, cy: 359, w: 162 }));
+  next.points = next.points.filter((point) => point.t >= 23.5);
+
+  const single = plan(asd(
+    [previous, next],
+    [
+      { trackId: 10, t0: 21.375, t1: 22.5 },
+      { trackId: 1, t0: 22.5, t1: 23.5 },
+      { trackId: 1, t0: 23.5, t1: 26.833 },
+    ],
+    [20, 21.417, 23.5, 26.833],
+  ));
+  assert.ok(
+    single.camera!.cuts?.some((cut) => Math.abs(cut.t - 23.5) < 1e-6),
+    'the camera emits a hard re-anchor exactly on the shot cut',
+  );
+  const atCut = positionAtPath(single.camera!, 23.5);
+
+  assert.ok(atCut.x > 700, `the sole post-cut face is centered, not left behind (${atCut.x})`);
 });
 
 test('a speaker run that spans a cut becomes two runs (a new anchor per shot)', () => {

@@ -644,11 +644,20 @@ function fillVisibleFaceFallbacks(
         const preferred = shot === 0 && segment.trackId !== null
           ? nearestFor(segment.trackId)
           : undefined;
-        const selected = preferred && Math.abs(preferred.t - at) <= maxDetectionGap
+        const preferredIsVisible = preferred && Math.abs(preferred.t - at) <= maxDetectionGap;
+        const visibleTrackIds = new Set(
+          nearby
+            .filter((point) => Math.abs(point.t - at) <= maxDetectionGap)
+            .map((point) => point.trackId),
+        );
+        const soleVisibleTrackId = visibleTrackIds.size === 1
+          ? visibleTrackIds.values().next().value
+          : undefined;
+        const selected = preferredIsVisible
           ? preferred
-          : [...nearby]
-            .sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at) || b.width - a.width)
-            .find((point) => Math.abs(point.t - at) <= maxDetectionGap);
+          : soleVisibleTrackId !== undefined
+            ? nearestFor(soleVisibleTrackId)
+            : undefined;
         const trackId = selected?.trackId ?? null;
         const previous = output[output.length - 1];
         if (previous && previous.trackId === trackId && Math.abs(previous.t1 - t0) < 1e-6) {
@@ -777,14 +786,53 @@ function fallbackWindow(
   tolerance: number,
   shape: ReturnType<typeof windowShapeOf>,
 ): { x: number; y: number; source: 'visible-face' | 'default' } | null {
-  let best: CameraSample | null = null;
+  const visible: CameraSample[] = [];
   for (const track of others) {
     const face = faceNear(track, t, tolerance);
     if (!face) continue;
-    if (best === null || face.w > best.w) best = face;
+    visible.push(face);
   }
-  if (best) return { ...windowForHead(best, shape), source: 'visible-face' };
+  if (visible.length === 1) {
+    return { ...windowForHead(visible[0], shape), source: 'visible-face' };
+  }
   return null;
+}
+
+/** Use the first unambiguous face found just after a source cut. */
+function fallbackFaceAfterCut(
+  others: Track[],
+  t: number,
+  lookaheadSeconds: number,
+  cuts: number[],
+): { t: number; cx: number; cy: number; w: number } | null {
+  const nextCut = cuts.find((cut) => cut > t + 1e-6);
+  const horizon = Math.min(
+    lookaheadSeconds,
+    nextCut === undefined ? lookaheadSeconds : Math.max(0, nextCut - t - 1e-3),
+  );
+  const visible = others.flatMap((track) => {
+    const face = firstFaceAfter(track, t, horizon);
+    return face ? [{ track, face }] : [];
+  });
+  if (visible.length === 0) return null;
+
+  const earliest = Math.min(...visible.map((candidate) => candidate.face.t));
+  const simultaneous = visible.filter(
+    (candidate) => candidate.face.t <= earliest + 0.15,
+  );
+  return simultaneous.length === 1 ? simultaneous[0].face : null;
+}
+
+/** Use a unique post-cut face to choose a framing position. */
+function fallbackWindowAfterCut(
+  others: Track[],
+  t: number,
+  lookaheadSeconds: number,
+  cuts: number[],
+  shape: ReturnType<typeof windowShapeOf>,
+): { x: number; y: number; source: 'visible-face' | 'default' } | null {
+  const face = fallbackFaceAfterCut(others, t, lookaheadSeconds, cuts);
+  return face ? { ...windowForHead(face, shape), source: 'visible-face' } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -801,12 +849,17 @@ function fallbackWindow(
 export function buildLockedSpeakerCamera(
   tracks: Track[],
   segments: SpeakerRunInput[],
-  options: CameraPlanOptions
+  options: CameraPlanOptions,
+  fallbackTracks: Track[] = tracks,
 ): CameraPlan {
   const opts = resolveOptions(options);
   const shape = windowShapeOf(opts);
   const byId = new Map<number, Track>();
   for (const track of tracks) byId.set(track.id, track);
+  const timelineTracks = new Map(byId);
+  for (const track of fallbackTracks) {
+    if (!timelineTracks.has(track.id)) timelineTracks.set(track.id, track);
+  }
 
   const runs: SpeakerLockRun[] = [];
   const framedSegments = fillVisibleFaceFallbacks(
@@ -904,7 +957,47 @@ export function buildLockedSpeakerCamera(
   }
 
   const timelineEnd = segments.reduce((max, segment) => Math.max(max, segment.t1), 0);
-  const timelineResult = planTimeline(runs, cutaways, byId, opts, shape, timelineEnd);
+  const timelineResult = planTimeline(
+    runs,
+    cutaways,
+    timelineTracks,
+    opts,
+    shape,
+    timelineEnd,
+  );
+  const cameraCuts = timelineResult.path.cuts ?? [];
+  for (const cutTime of opts.cuts) {
+    const face = fallbackFaceAfterCut(fallbackTracks, cutTime, 0.8, opts.cuts);
+    if (!face) continue;
+
+    const target = windowForHead(face, shape);
+    const current = positionAtPath(timelineResult.path, cutTime + 1e-3);
+    if (
+      faceBoxInsideWindow(
+        { t: face.t, cx: face.cx, cy: face.cy, w: face.w },
+        current,
+        { cropW: opts.cropW, cropH: opts.cropH },
+      )
+    ) {
+      continue;
+    }
+
+    const existing = cameraCuts.find((cut) => Math.abs(cut.t - cutTime) <= 1e-3);
+    if (existing) {
+      existing.x = target.x;
+      existing.y = target.y;
+    } else {
+      cameraCuts.push({
+        t: round3(cutTime),
+        x: target.x,
+        y: target.y,
+        reanchor: true,
+      });
+    }
+  }
+  if (cameraCuts.length > 0) {
+    timelineResult.path.cuts = dedupeCuts(cameraCuts);
+  }
   const { path, segments: timeline } = timelineResult;
   const initial = describeInitialFraming(runs, path, byId, opts);
 
@@ -1382,16 +1475,23 @@ function planTimeline(
         // camera pointing at a microphone or an empty chair until the first
         // detection. The jump target is the new shot's only visible face, else the
         // clamped default; the run then re-anchors as soon as the subject appears.
-        const cutTime = opts.cuts.filter((cut) => cut > previous.t1 - 1e-6 && cut <= run.t0 + 1e-6)[0];
+        const cutTime = opts.cuts
+          .filter((cut) => cut > previous.t1 - 1e-6 && cut <= run.t0 + 1e-6)
+          .sort((a, b) => b - a)[0];
         const needsFallback = cutTime !== undefined && run.t0 - cutTime > 0.4;
         if (needsFallback) {
+          const otherTracks = [...byId.values()].filter(
+            (track) => track.id !== run.trackId,
+          );
           const fallback =
-            fallbackWindow(
-              [...byId.values()].filter((track) => track.id !== run.trackId),
+            fallbackWindowAfterCut(
+              otherTracks,
               cutTime,
-              0.4,
+              0.8,
+              opts.cuts,
               shape,
-            ) ?? {
+            ) ??
+            fallbackWindow(otherTracks, cutTime, 0.4, shape) ?? {
               ...windowFor(run.face.cx, run.face.cy, shape),
               source: 'default' as const,
             };
@@ -1407,11 +1507,30 @@ function planTimeline(
         }
       } else if (speakerChanged) {
         // 4) SWITCH - a confirmed turn. The conversation is visibly moving on, so
-        // this is the one case where the camera may move quicker.
+        // this is the one case where the camera may move quicker. If the glide
+        // would still be in flight at an imminent source cut, let the cut own the
+        // hand-off; otherwise the old shot is cropped away before it changes.
         const hard = opts.switchMode === 'cut';
-        const entered = enter(at, run.anchor, hard, true);
-        entry = entered.entry;
-        arrive = entered.arrive;
+        const nextCut = opts.cuts.find(
+          (cut) => cut > at + 1e-6 && cut <= run.t1 + 1e-6,
+        );
+        const distance = Math.hypot(
+          run.anchor.x - positionAt(at).x,
+          run.anchor.y - positionAt(at).y,
+        );
+        const glideWouldCrossCut =
+          nextCut !== undefined &&
+          !hard &&
+          (run.firstDetectionAt >= nextCut - 1e-6 ||
+            at + glideSecondsFor(distance, true) >= nextCut - 1e-6);
+        if (glideWouldCrossCut) {
+          entry = 'start';
+          arrive = at;
+        } else {
+          const entered = enter(at, run.anchor, hard, true);
+          entry = entered.entry;
+          arrive = entered.arrive;
+        }
       } else if (
         // A NEW SHOT always re-anchors, even when the same person keeps talking
         // across the cut (the face moved because the camera angle changed).

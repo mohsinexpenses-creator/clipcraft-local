@@ -22,7 +22,7 @@ import type {
   CaptionPreset,
   ClipRecord,
 } from "@/lib/types"
-import { cameraDebugPositionAt, cameraDebugRole, nearestCameraDebugFace } from "@/lib/camera-debug"
+import { cameraDebugPositionAt, nearestCameraDebugFace } from "@/lib/camera-debug"
 import { clipScore, formatTime, mediaUrlForOutputPath, scoreTone } from "@/lib/pipeline-ui"
 import { Button } from "@/components/ui/button"
 import {
@@ -121,23 +121,11 @@ function StatusChip({ clip }: { clip: ClipRecord }) {
   }
 }
 
-function activeSpeakerAt(debug: CameraDebugData, sourceTime: number): number | null {
-  const segment = debug.speakerSegments.find(
-    (item) => item.trackId !== null && sourceTime >= item.t0 - 1e-6 && sourceTime < item.t1 + 1e-6,
-  );
-  return segment?.trackId ?? null;
-}
-
 function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; outputTime: number }) {
   const sourceTime =
     debug.hookDuration > 0 && outputTime < debug.hookDuration
       ? debug.hookStart + outputTime
       : outputTime - debug.hookDuration;
-  const activeTrackId = activeSpeakerAt(debug, sourceTime);
-  const speakerTrackIds = new Set(
-    debug.speakerSegments.flatMap((segment) => (segment.trackId === null ? [] : [segment.trackId])),
-  );
-
   return (
     <div className="pointer-events-none absolute inset-0 z-20" aria-hidden>
       {debug.tracks.map((track) => {
@@ -167,31 +155,10 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
           height = faceHeight / debug.cropH * 100;
         }
 
-        const role = cameraDebugRole(track.id, activeTrackId, speakerTrackIds);
-        const boxStyle =
-          role === "Speaker"
-            ? {
-                box: "border-emerald-400 shadow-[0_0_0_1px_rgba(16,185,129,0.35)]",
-                label: "bg-emerald-500",
-              }
-            : role === "Listener"
-              ? {
-                  box: "border-red-500 shadow-[0_0_0_1px_rgba(239,68,68,0.35)]",
-                  label: "bg-red-500",
-                }
-              : role === "Unknown"
-                ? {
-                    box: "border-amber-400 shadow-[0_0_0_1px_rgba(251,191,36,0.35)]",
-                    label: "bg-amber-500",
-                  }
-              : {
-                  box: "border-slate-300 shadow-[0_0_0_1px_rgba(148,163,184,0.35)]",
-                  label: "bg-slate-600",
-                };
         return (
           <div
             key={track.id}
-            className={`absolute border-2 ${boxStyle.box}`}
+            className="absolute border-2 border-cyan-400 shadow-[0_0_0_1px_rgba(34,211,238,0.35)]"
             style={{
               left: `${left}%`,
               top: `${top}%`,
@@ -200,9 +167,9 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
             }}
           >
             <span
-              className={`absolute -top-5 left-0 whitespace-nowrap rounded-sm ${boxStyle.label} px-1 py-0.5 text-[9px] font-bold text-white`}
+              className="absolute -top-5 left-0 whitespace-nowrap rounded-sm bg-cyan-600 px-1 py-0.5 text-[9px] font-bold text-white"
             >
-              {role} #{track.id}
+              Track #{track.id}
             </span>
           </div>
         );

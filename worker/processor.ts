@@ -866,7 +866,7 @@ export async function processClipJob(
       cropH: plan.mode === "single" ? plan.cropH : 0,
       hookDuration: safeHookDuration,
       hookStart,
-      tracks: asd.tracks.map((track) => ({
+      tracks: (asd.debugTracks ?? asd.tracks).map((track) => ({
         id: track.id,
         points: track.points.map((point) => ({
           t: point.t,

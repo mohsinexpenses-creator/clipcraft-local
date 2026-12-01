@@ -80,6 +80,25 @@ test('face debug never reuses a previous-shot detection across a cut', () => {
   assert.equal(nearestCameraDebugFace({ points: [track.points[0]] }, 48.8, [48.578]), null);
 });
 
+test('a speaker glide waits for an imminent cut when the new face appears on the cut', () => {
+  const previousSpeaker = trackEvery(1, 0, 19.75, () => ({ cx: 1310, cy: 355, w: 158 }));
+  const nextSpeaker = trackEvery(2, 20, 30, () => ({ cx: 685, cy: 399, w: 161 }));
+  const plan = build(
+    [previousSpeaker, nextSpeaker],
+    [
+      { trackId: 1, t0: 0, t1: 19.5 },
+      { trackId: 2, t0: 19.5, t1: 30 },
+    ],
+    [20],
+  );
+
+  assert.ok(
+    plan.path.moves.every((move) => move.t >= 20),
+    `the old shot stays framed until the cut: ${JSON.stringify(plan.path.moves)}`,
+  );
+  assert.ok(plan.path.cuts?.some((cut) => Math.abs(cut.t - 20) < 1e-6));
+});
+
 interface Sight {
   t: number;
   cx: number;
@@ -152,7 +171,13 @@ function asd(
   };
 }
 
-function build(tracks: Track[], speakers: Array<{ trackId: number | null; t0: number; t1: number }>, shotCuts: number[] = [], options: Record<string, unknown> = {}) {
+function build(
+  tracks: Track[],
+  speakers: Array<{ trackId: number | null; t0: number; t1: number }>,
+  shotCuts: number[] = [],
+  options: Record<string, unknown> = {},
+  fallbackTracks: Track[] = tracks,
+) {
   return buildLockedSpeakerCamera(tracks, speakers, {
     srcW: SRC.w,
     srcH: SRC.h,
@@ -161,7 +186,7 @@ function build(tracks: Track[], speakers: Array<{ trackId: number | null; t0: nu
     anchorY: ANCHOR_Y,
     cuts: shotCuts,
     ...options,
-  });
+  }, fallbackTracks);
 }
 
 test('a source cut reacquires a current-shot track instead of preserving stale coordinates', () => {
@@ -175,6 +200,55 @@ test('a source cut reacquires a current-shot track instead of preserving stale c
   assert.ok(
     plan.segments.some((segment) => segment.trackId === 2 && segment.start >= 5),
     'the post-cut segment is owned by a newly acquired track',
+  );
+});
+
+test('a post-cut detected face anchors framing without becoming a speaker run', () => {
+  const previousSpeaker = trackEvery(10, 0, 21.375, () => ({ cx: 466, cy: 432, w: 175 }));
+  const detectedAfterCut = trackEvery(11, 22, 23.375, () => ({ cx: 450, cy: 420, w: 175 }));
+  const nextSpeaker = trackEvery(1, 23.5, 30, () => ({ cx: 1300, cy: 355, w: 165 }));
+  const plan = build(
+    [previousSpeaker, nextSpeaker],
+    [
+      { trackId: 10, t0: 0, t1: 22.5 },
+      { trackId: 1, t0: 22.5, t1: 30 },
+    ],
+    [21.417, 23.5],
+    {},
+    [detectedAfterCut],
+  );
+
+  const position = positionAtPath(plan.path, 22.25);
+  assert.ok(
+    faceBoxInsideWindow(
+      { t: 22.25, cx: 450, cy: 420, w: 175 },
+      position,
+      { cropW: 608, cropH: 1080 },
+    ),
+    `the newly detected face is framed after the cut: ${JSON.stringify(position)}`,
+  );
+  assert.ok(!plan.runs.some((run) => run.trackId === 11), 'raw debug tracks do not become speaker runs');
+});
+
+test('a later cut re-anchors after a short-lived speaker track crosses the prior cut', () => {
+  const priorSpeaker = trackEvery(2, 20, 21.25, () => ({ cx: 685, cy: 399, w: 161 }));
+  const shortSpeaker = trackOf(10, [{ t: 21.375, cx: 466, cy: 432, w: 175 }]);
+  const currentSpeaker = trackEvery(1, 23.5, 26.75, () => ({ cx: 1296, cy: 359, w: 162 }));
+  const plan = build(
+    [priorSpeaker, shortSpeaker, currentSpeaker],
+    [
+      { trackId: 2, t0: 20, t1: 21.375 },
+      { trackId: 10, t0: 21.375, t1: 22.5 },
+      { trackId: 1, t0: 22.5, t1: 26.833 },
+    ],
+    [21.417, 23.5, 26.833],
+    {},
+    [trackEvery(11, 21.5, 23.375, () => ({ cx: 510, cy: 417, w: 160 }))],
+  );
+
+  assert.ok(
+    plan.path.cuts?.some((cut) => Math.abs(cut.t - 23.5) < 1e-6),
+    `the later source cut must remain a camera cut: ${JSON.stringify({ cuts: plan.path.cuts, runs: plan.runs, segments: plan.segments })}`,
   );
 });
 

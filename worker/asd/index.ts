@@ -102,6 +102,8 @@ import {
 export interface AsdResult {
   /** Motion-qualified face tracks (points in MIRRORED source pixels, t clip-relative). */
   tracks: Track[];
+  /** All tracked face detections before live-speaker qualification; debug only. */
+  debugTracks?: Track[];
   /** Per-time active speaker (merged runs). */
   speakerSegments: SpeakerSegment[];
   /** Distinct people who were ever the active speaker. */
@@ -1636,6 +1638,7 @@ export async function detectSpeakerTimeline(
       }
     }
 
+    const debugTracks = analysis.tracks;
     analysis.tracks = includePersistentCoVisibleCompanions(
       analysis.tracks,
       sampleFps,
@@ -1836,6 +1839,7 @@ export async function detectSpeakerTimeline(
 
     const result: AsdResult = {
       tracks: cameraTracks,
+      debugTracks,
       speakerSegments: segments,
       speakerCount,
       method,

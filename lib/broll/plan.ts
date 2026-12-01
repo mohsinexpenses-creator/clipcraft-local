@@ -116,6 +116,11 @@ const STOCK_QUERY_ALIASES: Readonly<Record<string, readonly string[]>> = {
   america: ["American flag", "United States flag"],
   accountability: ["accountability meeting", "board meeting"],
   board: ["board meeting", "boardroom"],
+  surgery: ["surgeon operating room", "operating room surgery", "surgical procedure"],
+  "holy ghost": ["holy spirit", "Christian Holy Spirit", "Holy Spirit stained glass"],
+  god: ["Christian church", "church", "holy spirit"],
+  sunday: ["church service", "Sunday church service", "church"],
+  surgeon: ["doctor", "surgery", "surgeon operating room"],
   spirit: ["holy spirit", "spirituality"],
   degrees: ["diploma", "graduation certificate"],
   degree: ["diploma", "graduation certificate"],
@@ -387,12 +392,6 @@ export async function buildBrollPlan(
       if (!query || usedQueries.has(query.toLowerCase())) continue;
       usedQueries.add(query.toLowerCase());
 
-      let result: StockSearchResult;
-      let scored: Array<{
-        candidate: BrollCandidate;
-        overlap: number;
-        score: number;
-      }>;
       const scoreCandidates = (candidates: BrollCandidate[], searchTerm: string) =>
         candidates
           .filter((candidate) => isUsableCardImage(candidate) && !looksTextHeavy(candidate))
@@ -401,49 +400,72 @@ export async function buildBrollPlan(
             ...candidateChoiceScore(candidate, searchTerm),
           }))
           .sort((a, b) => b.score - a.score);
-      try {
-        result = await deps.searchStock(query);
-        scored = scoreCandidates(result.candidates, query);
-        if (
-          query.includes(" ") &&
-          (result.candidates.length === 0 || (scored[0]?.overlap ?? 0) < 0.6)
-        ) {
-          const fallbackQuery = query.split(/\s+/).pop() as string;
-          const retry = await deps.searchStock(fallbackQuery);
-          const retryScored = scoreCandidates(retry.candidates, fallbackQuery);
+      let result: StockSearchResult | null = null;
+      let scored: Array<{
+        candidate: BrollCandidate;
+        overlap: number;
+        score: number;
+      }> = [];
+      let relevant: typeof scored = [];
+      let bestOverlap = -1;
+      const aliases = stockQueryAliases(query);
+      const searchTerms = [...new Set([...aliases, query])];
+
+      for (const searchTerm of searchTerms) {
+        throwIfCancelled();
+        try {
+          const searched = await deps.searchStock(searchTerm);
+          const candidateScores = scoreCandidates(searched.candidates, searchTerm);
+          const candidateRelevant = candidateScores.filter((entry) => entry.overlap >= 0.6);
+          const candidateBestOverlap = candidateScores[0]?.overlap ?? 0;
           if (
-            retryScored[0]?.overlap >= 0.6 ||
-            result.candidates.length === 0 ||
-            (retryScored[0]?.overlap ?? 0) > (scored[0]?.overlap ?? 0)
+            result === null ||
+            candidateRelevant.length > 0 ||
+            candidateBestOverlap > bestOverlap
           ) {
-            result = retry;
-            scored = retryScored;
+            result = searched;
+            scored = candidateScores;
+            relevant = candidateRelevant;
+            bestOverlap = candidateBestOverlap;
           }
+          if (candidateRelevant.length > 0) break;
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          notes.push(`Stock search failed for "${searchTerm}": ${reason}`);
         }
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        notes.push(`Stock search failed for "${query}": ${reason}`);
-        skipped.push({ stage: "search", reason: `${query}: ${reason}` });
-        continue;
       }
-      let relevant = scored.filter((entry) => entry.overlap >= 0.6);
-      if (relevant.length === 0) {
-        for (const searchTerm of stockQueryAliases(query)) {
+
+      if (relevant.length === 0 && query.includes(" ")) {
+        const fallbackQuery = query.split(/\s+/).pop() as string;
+        if (!searchTerms.includes(fallbackQuery)) {
           throwIfCancelled();
           try {
-            const alternative = await deps.searchStock(searchTerm);
-            const alternativeScored = scoreCandidates(alternative.candidates, searchTerm);
-            const alternativeRelevant = alternativeScored.filter((entry) => entry.overlap >= 0.6);
-            if (alternativeRelevant.length === 0) continue;
-            result = alternative;
-            scored = alternativeScored;
-            relevant = alternativeRelevant;
-            break;
+            const retry = await deps.searchStock(fallbackQuery);
+            const retryScored = scoreCandidates(retry.candidates, fallbackQuery);
+            const retryRelevant = retryScored.filter((entry) => entry.overlap >= 0.6);
+            const retryBestOverlap = retryScored[0]?.overlap ?? 0;
+            if (
+              result === null ||
+              retryRelevant.length > 0 ||
+              retryBestOverlap > bestOverlap
+            ) {
+              result = retry;
+              scored = retryScored;
+              relevant = retryRelevant;
+            }
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
-            notes.push(`Stock search failed for fallback "${searchTerm}": ${reason}`);
+            notes.push(`Stock search failed for fallback "${fallbackQuery}": ${reason}`);
           }
         }
+      }
+
+      if (!result) {
+        skipped.push({
+          stage: "search",
+          reason: `Stock search failed for "${query}" and its visual alternatives.`,
+        });
+        continue;
       }
 
       if (result.notes.length > 0)
@@ -668,6 +690,27 @@ export async function buildBrollPlan(
     const sourcePool = [...new Map(
       prepared.map((source) => [source.prepared.cacheKey, source]),
     ).values()];
+    const reusableSourceFor = (query: string) => {
+      const terms = [query, ...stockQueryAliases(query)];
+      return sourcePool
+        .filter((source) => source.kind === "landscape")
+        .map((source) => ({
+          source,
+          overlap: Math.max(
+            ...terms.map((term) =>
+              candidateChoiceScore(
+                { ...source.candidate, description: "", categories: [] },
+                term,
+              ).overlap,
+            ),
+          ),
+        }))
+        .filter((entry) => entry.overlap >= 0.6)
+        .sort(
+          (a, b) =>
+            b.overlap - a.overlap || a.source.query.localeCompare(b.source.query),
+        )[0]?.source;
+    };
     const spacing = input.clipDuration / budget.targetMin;
     const fillDuration = Math.max(
       SCHEDULE_RULES.minTrimmedDuration,
@@ -695,6 +738,22 @@ export async function buildBrollPlan(
           entry.start >= 0 &&
           entry.start <= finalStartLimit,
       );
+    const anchorsByIndex = new Map(anchorWords.map((entry) => [entry.index, entry]));
+    for (const [index, word] of input.words.entries()) {
+      const query = word.word.replace(/[^A-Za-z0-9'-]/g, "").trim();
+      if (
+        !query ||
+        word.start < 0 ||
+        word.start > finalStartLimit ||
+        !reusableSourceFor(query)
+      ) {
+        continue;
+      }
+      if (!anchorsByIndex.has(index)) {
+        anchorsByIndex.set(index, { word, index, start: word.start, query });
+      }
+    }
+    const fillAnchors = [...anchorsByIndex.values()].sort((a, b) => a.start - b.start);
     const needed = budget.targetMin - items.length;
     const selectedAnchors: typeof anchorWords = [];
     const usedWordIndexes = new Set<number>();
@@ -720,7 +779,7 @@ export async function buildBrollPlan(
       const earliestStart = Number.isFinite(previousStart)
         ? previousStart + minimumStartGap
         : 0;
-      const candidates = anchorWords
+      const candidates = fillAnchors
         .filter(
           (entry) =>
             !usedWordIndexes.has(entry.index) &&
@@ -729,8 +788,13 @@ export async function buildBrollPlan(
             canPlace(entry),
         )
         .sort(
-          (a, b) =>
-            Math.abs(a.start - targetStart) - Math.abs(b.start - targetStart),
+          (a, b) => {
+            const reusableDifference =
+              Number(Boolean(reusableSourceFor(b.query))) -
+              Number(Boolean(reusableSourceFor(a.query)));
+            return reusableDifference ||
+              Math.abs(a.start - targetStart) - Math.abs(b.start - targetStart);
+          },
         );
       const anchor = candidates[0];
       if (!anchor) break;
@@ -745,7 +809,7 @@ export async function buildBrollPlan(
     }
 
     if (selectedAnchors.length < needed) {
-      for (const anchor of anchorWords) {
+      for (const anchor of fillAnchors) {
         if (selectedAnchors.length >= needed) break;
         if (
           usedWordIndexes.has(anchor.index) ||
@@ -772,7 +836,7 @@ export async function buildBrollPlan(
         throwIfCancelled();
         try {
           let candidate: BrollCandidate | undefined;
-          for (const searchTerm of [anchor.query, ...stockQueryAliases(anchor.query)]) {
+          for (const searchTerm of [...stockQueryAliases(anchor.query), anchor.query]) {
             try {
               const result = await deps.searchStock(searchTerm);
               if (result.notes.length > 0) {
@@ -796,8 +860,29 @@ export async function buildBrollPlan(
               const reason = error instanceof Error ? error.message : String(error);
               notes.push(`Stock search failed for fallback "${searchTerm}": ${reason}`);
             }
+            if (reusableSourceFor(anchor.query)) break;
           }
           if (!candidate) {
+            const reusable = reusableSourceFor(anchor.query);
+            if (reusable) {
+              fillSources.set(anchor.index, {
+                ...reusable,
+                id: `minimum-source-${anchor.index}`,
+                priority: CARD_PRIORITY,
+                desiredStart: anchor.start,
+                desiredEnd: anchor.start + fillDuration,
+                query: anchor.query,
+                anchorText: anchor.word.word,
+                wordIndex: anchor.index,
+                wordStart: anchor.start,
+                relevance: 1,
+                modelStart: anchor.start,
+              });
+              notes.push(
+                `Reused the relevant "${reusable.query}" image for transcript word "${anchor.query}".`,
+              );
+              continue;
+            }
             skipped.push({
               stage: "search",
               reason: `No distinct image for "${anchor.query}" or its visual alternatives.`,
@@ -880,6 +965,97 @@ export async function buildBrollPlan(
           `${sourcePool.length} distinct prepared image source(s).`,
       );
     }
+
+    if (items.length < budget.targetMin) {
+      const compactDuration = Math.min(1.5, fillDuration);
+      const windowEnd =
+        input.hookDuration + input.clipDuration - SCHEDULE_RULES.tailMargin;
+      let compactAdded = 0;
+      const compactAnchors = fillAnchors
+        .filter(
+          (anchor) =>
+            !items.some((item) => item.wordIndex === anchor.index) &&
+            Boolean(reusableSourceFor(anchor.query)),
+        )
+        .sort(
+          (a, b) =>
+            Number(Boolean(reusableSourceFor(b.query))) -
+              Number(Boolean(reusableSourceFor(a.query))) ||
+            a.start - b.start,
+        );
+
+      for (const anchor of compactAnchors) {
+        if (items.length >= budget.targetMin) break;
+        const source = reusableSourceFor(anchor.query);
+        if (!source) continue;
+        const start = Number(frame(anchor.start + input.hookDuration).toFixed(3));
+        if (start < input.hookDuration || start >= windowEnd) continue;
+
+        const previous = [...items]
+          .filter((item) => item.start < start - 1e-6)
+          .sort((a, b) => b.start - a.start)[0];
+        const next = [...items]
+          .filter((item) => item.start >= start - 1e-6)
+          .sort((a, b) => a.start - b.start)[0];
+        const latestEnd = Math.min(
+          windowEnd,
+          next ? next.start - SCHEDULE_RULES.exitGap : windowEnd,
+        );
+        const end = Number(
+          Math.min(start + compactDuration, latestEnd).toFixed(3),
+        );
+        if (end - start < SCHEDULE_RULES.minTrimmedDuration - 1e-6) continue;
+
+        if (previous && previous.end + SCHEDULE_RULES.exitGap > start + 1e-6) {
+          const trimmedEnd = Number((start - SCHEDULE_RULES.exitGap).toFixed(3));
+          if (
+            trimmedEnd - previous.start <
+            SCHEDULE_RULES.minTrimmedDuration - 1e-6
+          ) {
+            continue;
+          }
+          previous.end = trimmedEnd;
+        }
+
+        const item: BrollItem = {
+          id: `minimum-compact-${anchor.index}`,
+          kind: "landscape",
+          start,
+          end,
+          desiredStart: anchor.start,
+          desiredEnd: anchor.start + (end - start),
+          query: anchor.query,
+          attribution: attributionFor(source.candidate),
+          cacheKey: source.prepared.cacheKey,
+          renderFile: source.prepared.renderFile,
+          ...(source.prepared.sourceFile
+            ? { sourceFile: source.prepared.sourceFile }
+            : {}),
+          anchorText: anchor.word.word,
+          wordIndex: anchor.index,
+          wordStart: anchor.start,
+          relevance: 1,
+          syncAction: "exact",
+          card: planCardRect({
+            captionBand: input.captionBand,
+            faceZones: input.faceZones,
+          }),
+        };
+        items.push(item);
+        items.sort((a, b) => a.start - b.start);
+        notes.push(
+          `Reused the relevant "${source.query}" image for transcript word "${anchor.query}".`,
+        );
+        compactAdded += 1;
+      }
+
+      if (compactAdded > 0) {
+        notes.push(
+          `Added ${compactAdded} compact, exact-anchor B-roll placement(s) to fill remaining slots.`,
+        );
+      }
+    }
+    minimumFilled = items.length >= budget.targetMin;
   }
 
   // Anything prepared but not placed is reported, so the UI can explain a low

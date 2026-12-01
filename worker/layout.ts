@@ -846,7 +846,13 @@ function buildLockedSinglePlan(
   cameraTracks: Track[],
   settings: SpeakerCameraSettings
 ): SinglePlan {
-  let plan = buildLockedSpeakerCamera(cameraTracks, cameraAsd.speakerSegments, settings);
+  const fallbackTracks = cameraAsd.debugTracks ?? cameraTracks;
+  let plan = buildLockedSpeakerCamera(
+    cameraTracks,
+    cameraAsd.speakerSegments,
+    settings,
+    fallbackTracks,
+  );
 
   // Fallback: the audio+visual speaker fusion can come back empty (short clip,
   // low voice energy, ...). The window must still follow SOMEONE. The most
@@ -862,7 +868,8 @@ function buildLockedSinglePlan(
       plan = buildLockedSpeakerCamera(
         cameraTracks,
         [{ trackId: best.id, t0, t1 }],
-        settings
+        settings,
+        fallbackTracks,
       );
     }
   }

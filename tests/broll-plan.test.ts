@@ -393,6 +393,40 @@ test('a visual alias can find a distinct image while preserving the spoken ancho
   assert.equal(plan.items[0].query, 'America');
   assert.equal(plan.items[0].attribution.title, 'American flag');
 });
+
+test('a contextual stock alias wins over a literal but misleading keyword match', async () => {
+  const deps = makeDeps({
+    keywords: [
+      { visualKeywords: ['surgery'], start: 10, end: 13 },
+      { visualKeywords: ['holy ghost'], start: 20, end: 23 },
+    ],
+    stockSearch: (query) => {
+      const title =
+        query === 'surgeon operating room'
+          ? 'Surgeon operating in a modern operating room'
+          : query === 'holy spirit'
+            ? 'Holy Spirit stained glass in a church'
+            : query === 'surgery'
+              ? 'Veterinarian bandaging a cat after surgery'
+              : query === 'ghost'
+                ? 'People wearing a ghost costume at Halloween'
+                : 'Unrelated image';
+      return [{ ...candidate('pexels', query), title, description: '' }];
+    },
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      options: { ...baseInput.options, minImages: 2, enableFullscreen: false },
+    },
+    deps,
+  );
+
+  assert.match(plan.items.find((item) => item.query === 'surgery')?.attribution.title ?? '', /surgeon/i);
+  assert.match(plan.items.find((item) => item.query === 'holy ghost')?.attribution.title ?? '', /holy spirit/i);
+  assert.ok(deps.calls.stockQueries.includes('surgeon operating room'));
+  assert.ok(deps.calls.stockQueries.includes('holy spirit'));
+});
   assert.ok((plan.notes ?? []).length > 0);
   assert.equal(plan.trigger, 'auto');
 });
@@ -519,7 +553,7 @@ test('transcript top-up adds exact-word placements without moving existing ancho
   }
 });
 
-test('minimum fill never reuses a stock image when providers return duplicates', async () => {
+test('minimum fill does not reuse an image for unrelated transcript terms', async () => {
   const deps = makeDeps({
     keywords: [{ visualKeywords: ['featured scene'], start: 10, end: 13 }],
     stockSearch: (query) => [
@@ -537,6 +571,88 @@ test('minimum fill never reuses a stock image when providers return duplicates',
   assert.equal(plan.items.length, 1);
   assert.equal(new Set(plan.items.map((item) => item.cacheKey)).size, plan.items.length);
   assert.equal(new Set(plan.items.map((item) => item.attribution.imageUrl)).size, plan.items.length);
+});
+
+test('minimum fill reuses a prepared image for a repeated matching transcript word', async () => {
+  const sameImage = candidate('pexels', 'doctor-photo');
+  const deps = makeDeps({
+    keywords: [{ visualKeywords: ['doctor'], start: 10, end: 13 }],
+    stockSearch: (query) => [
+      { ...sameImage, title: query, description: query },
+    ],
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      words: [{ word: 'doctor', start: 30, end: 30.4 }],
+      options: { ...baseInput.options, minImages: 2, enableFullscreen: false },
+    },
+    deps,
+  );
+
+  assert.equal(plan.counts.targetMin, 2);
+  assert.equal(plan.items.length, 2);
+  assert.equal(new Set(plan.items.map((item) => item.cacheKey)).size, 1);
+  assert.equal(new Set(plan.items.map((item) => item.start)).size, 2);
+  assert.ok((plan.notes ?? []).some((note) => /reused the relevant "doctor" image/i.test(note)));
+});
+
+test('minimum fill prefers a contextual alias over a misleading literal stock hit', async () => {
+  const deps = makeDeps({
+    keywords: [{ visualKeywords: ['surgery'], start: 10, end: 13 }],
+    stockSearch: (query) => {
+      const title = query === 'surgeon operating room'
+        ? 'Surgeon operating in a modern operating room'
+        : 'Veterinarian bandaging a cat after surgery';
+      return [{ ...candidate('pexels', query), title, description: '' }];
+    },
+  });
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      words: [{ word: 'surgery', start: 30, end: 30.4 }],
+      options: { ...baseInput.options, minImages: 2, enableFullscreen: false },
+    },
+    deps,
+  );
+
+  assert.equal(plan.items.length, 2);
+  assert.ok(plan.items.every((item) => /surgeon/i.test(item.attribution.title ?? '')));
+  assert.equal(new Set(plan.items.map((item) => item.cacheKey)).size, 1);
+});
+
+test('compact minimum fill uses a relevant image in a tight exact-anchor gap', async () => {
+  const deps = makeDeps({
+    keywords: [
+      { visualKeywords: ['doctor'], start: 10, end: 13 },
+      { visualKeywords: ['operating room'], start: 15, end: 18 },
+    ],
+  });
+  const compactWords = Array.from({ length: 60 }, (_, index) => ({
+    word: 'the',
+    start: index,
+    end: index + 0.2,
+  }));
+  compactWords[14] = { word: 'doctor', start: 13.5, end: 13.8 };
+  const plan = await buildBrollPlan(
+    {
+      ...baseInput,
+      words: compactWords,
+      options: { ...baseInput.options, minImages: 3, enableFullscreen: false },
+    },
+    deps,
+  );
+
+  const compact = plan.items.find((item) => item.id === 'minimum-compact-14');
+  assert.ok(compact);
+  assert.equal(compact.start, 16.5, 'the transcript-word anchor is unchanged');
+  assert.ok(compact.end - compact.start >= 1.2);
+  assert.ok(compact.end - compact.start < 2.5);
+  assert.equal(
+    compact.cacheKey,
+    plan.items.find((item) => item.id === 'card-doctor')?.cacheKey,
+  );
+  assert.equal(plan.items.length, plan.counts.targetMin);
 });
 
 test('dense anchors never move a start: the lower-relevance card loses its slot', async () => {
