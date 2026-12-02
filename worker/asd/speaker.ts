@@ -105,7 +105,39 @@ export interface AmbiguousWindow {
   /** The people in contention (at most two), best cheap score first. */
   trackIds: number[];
   /** Why the window is ambiguous (logged once per clip). */
-  reason: 'top-two-close' | 'cues-disagree' | 'confirmed-speaker-switch';
+  reason:
+    | 'top-two-close'
+    | 'cues-disagree'
+    | 'confirmed-speaker-switch'
+    | 'initial-speaker-selection'
+    | 'no-qualified-candidates';
+}
+
+const UNQUALIFIED_LR_ASD_WINDOW_SECONDS = 2.5;
+const MIN_UNQUALIFIED_LR_ASD_LIKELIHOOD = 0.6;
+const MIN_UNQUALIFIED_LR_ASD_LEAD = 0.25;
+
+function noQualifiedSpeakerWindow(
+  t: number,
+  shotStart: number,
+  shotEnd: number,
+  candidates: Candidate[],
+): AmbiguousWindow {
+  const bucketStart =
+    shotStart +
+    Math.floor((t - shotStart) / UNQUALIFIED_LR_ASD_WINDOW_SECONDS) *
+      UNQUALIFIED_LR_ASD_WINDOW_SECONDS;
+  const start = Math.max(shotStart, bucketStart);
+  const end = Math.min(shotEnd, start + UNQUALIFIED_LR_ASD_WINDOW_SECONDS);
+  return {
+    t0: Number(start.toFixed(3)),
+    t1: Number(end.toFixed(3)),
+    trackIds: [...candidates]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 2)
+      .map((candidate) => candidate.trackId),
+    reason: 'no-qualified-candidates',
+  };
 }
 
 /**
@@ -127,6 +159,8 @@ export interface SpeakerReferee {
    * as it did before.
    */
   judge: (window: AmbiguousWindow) => Map<number, number> | null;
+  /** True when the caller already scored this exact window in its budget. */
+  hasVerdict?: (window: AmbiguousWindow) => boolean;
   /** Weight of the verdict inside a window's score (0..0.5, default 0.25). */
   weight?: number;
 }
@@ -151,6 +185,7 @@ export interface SpeakerTimelineResult {
 /** Windows shorter than this are merged, longer ones split, in the decision. */
 const WINDOW_SECONDS = 0.3;
 const STEP_SECONDS = 0.1;
+const INITIAL_SPEAKER_AUDIT_SECONDS = 3;
 /** A window is "voiced" when the mean voice energy is at least this. */
 const VOICE_THRESHOLD = 0.18;
 /**
@@ -376,6 +411,7 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
   };
 
   const ambiguousWindows: AmbiguousWindow[] = [];
+  let initialModelWinner: { trackId: number; until: number } | null = null;
   let windowsEvaluated = 0;
   // The switch controller owns "may the frame move to somebody else, and when".
   // It is stateful across windows on purpose: that is what turns a stream of
@@ -473,6 +509,58 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
       continue;
     }
 
+    let modelVerifiedCandidates: Array<{ trackId: number; score: number }> | null = null;
+    if (input.referee?.hasVerdict && candidates.length >= 2) {
+      const window = noQualifiedSpeakerWindow(
+        decisionMidpoint,
+        shotStart,
+        shotEnd,
+        candidates,
+      );
+      if (input.referee.hasVerdict(window)) {
+        try {
+          const verdict = input.referee.judge(window);
+          const ranked = candidates
+            .flatMap((candidate) => {
+              const score = verdict?.get(candidate.trackId);
+              return score !== undefined && Number.isFinite(score)
+                ? [{ trackId: candidate.trackId, score }]
+                : [];
+            })
+            .sort((a, b) => b.score - a.score);
+          const leader = ranked[0];
+          const runnerUp = ranked[1];
+          if (
+            leader &&
+            runnerUp &&
+            leader.score >= MIN_UNQUALIFIED_LR_ASD_LIKELIHOOD &&
+            leader.score - runnerUp.score >= MIN_UNQUALIFIED_LR_ASD_LEAD
+          ) {
+            modelVerifiedCandidates = ranked;
+          }
+        } catch {
+          modelVerifiedCandidates = null;
+        }
+      }
+    }
+    if (modelVerifiedCandidates) {
+      const decision = decideSpeaker(
+        switchController,
+        {
+          t: decisionMidpoint,
+          duration: nextT - t0,
+          voiced,
+          confident: true,
+          modelVerified: true,
+          candidates: modelVerifiedCandidates,
+        },
+        switchSettings,
+        minHold,
+      );
+      push(t0, nextT, decision.trackId);
+      continue;
+    }
+
     // QUALIFICATION - "is this person even eligible for the frame?" - is an
     // ABSOLUTE test of how much the face itself moved, on the same 0.012+ scale
     // the liveness check uses. It used to be tested on `rawVm` (voice-gated
@@ -487,6 +575,53 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
       (candidate) => candidate.meanMotion >= MIN_QUALIFYING_MOTION || candidate.mouth >= 0.35,
     );
     if (qualifiedCandidates.length === 0) {
+      let modelResolved = false;
+      let modelTrackId: number | null = null;
+      if (voiced && candidates.length >= 2 && input.referee) {
+        const window = noQualifiedSpeakerWindow(
+          decisionMidpoint,
+          shotStart,
+          shotEnd,
+          candidates,
+        );
+        try {
+          const verdict = input.referee.judge(window);
+          const ranked = candidates
+            .flatMap((candidate) => {
+              const score = verdict?.get(candidate.trackId);
+              return score !== undefined && Number.isFinite(score)
+                ? [{ trackId: candidate.trackId, score }]
+                : [];
+            })
+            .sort((a, b) => b.score - a.score);
+          const leader = ranked[0];
+          const runnerUp = ranked[1];
+          if (
+            leader &&
+            leader.score >= MIN_UNQUALIFIED_LR_ASD_LIKELIHOOD &&
+            (!runnerUp || leader.score - runnerUp.score >= MIN_UNQUALIFIED_LR_ASD_LEAD)
+          ) {
+            const decision = decideSpeaker(
+              switchController,
+              {
+                t: decisionMidpoint,
+                duration: nextT - t0,
+                voiced,
+                confident: true,
+                modelVerified: true,
+                candidates: ranked,
+              },
+              switchSettings,
+              minHold,
+            );
+            modelResolved = true;
+            modelTrackId = decision.trackId;
+          }
+        } catch {
+          // A failed referee preserves the conservative incumbent/unknown result.
+        }
+      }
+
       // Do not promote the least-weak background portrait simply because it
       // ranked first. Hold the incumbent ONLY while they are still visible - a
       // label for a face that is no longer in this shot is what makes the camera
@@ -504,12 +639,50 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
       push(
         t0,
         nextT,
-        incumbentVisible ? state.current!.trackId : soleLiveCandidate,
+        modelResolved
+          ? modelTrackId
+          : incumbentVisible
+            ? state.current!.trackId
+            : soleLiveCandidate,
       );
       continue;
     }
 
     qualifiedCandidates.sort((a, b) => b.score - a.score);
+    const runnerUp = qualifiedCandidates[1];
+    if (input.referee && state.current === null && runnerUp) {
+      const window: AmbiguousWindow = {
+        t0: shotStart,
+        t1: Math.min(shotEnd, shotStart + INITIAL_SPEAKER_AUDIT_SECONDS),
+        trackIds: qualifiedCandidates.slice(0, 2).map((candidate) => candidate.trackId),
+        reason: 'initial-speaker-selection',
+      };
+      let verdict: Map<number, number> | null = null;
+      try {
+        verdict = input.referee.judge(window) ?? null;
+      } catch {
+        verdict = null;
+      }
+      const firstLikelihood = verdict?.get(qualifiedCandidates[0].trackId);
+      const secondLikelihood = verdict?.get(runnerUp.trackId);
+      if (
+        firstLikelihood !== undefined &&
+        secondLikelihood !== undefined &&
+        Number.isFinite(firstLikelihood) &&
+        Number.isFinite(secondLikelihood) &&
+        Math.abs(firstLikelihood - secondLikelihood) >= 0.25
+      ) {
+        const winner = firstLikelihood > secondLikelihood
+          ? qualifiedCandidates[0]
+          : runnerUp;
+        const loser = winner === qualifiedCandidates[0]
+          ? runnerUp
+          : qualifiedCandidates[0];
+        qualifiedCandidates.splice(0, 2, winner, loser);
+        initialModelWinner = { trackId: winner.trackId, until: window.t1 };
+        ambiguousWindows.push(window);
+      }
+    }
     const best = qualifiedCandidates[0];
 
     // 3) AMBIGUOUS WINDOWS. Two people qualify and the cheap cues cannot tell
@@ -517,7 +690,6 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
     //    size/continuity while the challenger clearly has more voice-gated
     //    motion. That is exactly where an audio-visual model helps, so the
     //    caller-supplied referee gets asked - and only there.
-    const runnerUp = qualifiedCandidates[1];
     if (input.referee && runnerUp) {
       const ratio = best.score / Math.max(1e-6, runnerUp.score);
       const topTwo = qualifiedCandidates.slice(0, 2);
@@ -554,6 +726,15 @@ export function buildSpeakerTimeline(input: SpeakerTimelineInput): SpeakerTimeli
           const order = fused[0].score >= fused[1].score ? fused : [fused[1], fused[0]];
           qualifiedCandidates.splice(0, 2, ...order);
         }
+      }
+    }
+    if (initialModelWinner && (t0 + nextT) / 2 < initialModelWinner.until) {
+      const preferredIndex = qualifiedCandidates.findIndex(
+        (candidate) => candidate.trackId === initialModelWinner!.trackId,
+      );
+      if (preferredIndex > 0) {
+        const [preferred] = qualifiedCandidates.splice(preferredIndex, 1);
+        qualifiedCandidates.unshift(preferred);
       }
     }
 

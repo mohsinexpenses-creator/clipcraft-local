@@ -70,10 +70,12 @@ test('speaker and split crops keep exact coordinates and use Lanczos for final s
   const single = buildSingleFilterParts(singlePlan(), 1920, 1080, 1080, 1920, '').join(',');
   assert.ok(single.includes(':exact=1'), single);
   assert.ok(single.includes('scale=1080:1920:flags=lanczos'), single);
+  assert.ok(single.endsWith('setsar=1'), 'speaker-focus output has square pixels before hook/main concat');
 
   const split = buildSplitFilterComplex(twoPanePlan(), 1920, 1080, '');
   assert.equal((split.match(/:exact=1/g) ?? []).length, 2, split);
   assert.equal((split.match(/flags=lanczos/g) ?? []).length, 2, split);
+  assert.ok(split.includes(',setsar=1[vout]'), 'split-screen output has square pixels too');
 });
 
 test('split graph: the canvas is built from the first pane - no free-running black source', () => {

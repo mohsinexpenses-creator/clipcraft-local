@@ -864,6 +864,12 @@ export async function processClipJob(
       srcH: sourceMeta.height,
       cropW: plan.mode === "single" ? plan.cropW : 0,
       cropH: plan.mode === "single" ? plan.cropH : 0,
+      ...(plan.mode === "single"
+        ? {
+            faceAnchorY: plan.faceAnchorY,
+            ...(plan.zoom ? { zoom: plan.zoom } : {}),
+          }
+        : {}),
       hookDuration: safeHookDuration,
       hookStart,
       tracks: (asd.debugTracks ?? asd.tracks).map((track) => ({

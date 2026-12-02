@@ -697,11 +697,19 @@ export interface CameraDebugCut {
   y: number;
 }
 
+export interface CameraDebugZoomMove {
+  t: number;
+  duration: number;
+  zoom: number;
+}
+
 export interface CameraDebugData {
   srcW: number;
   srcH: number;
   cropW: number;
   cropH: number;
+  faceAnchorY?: number;
+  zoom?: { start: number; moves: CameraDebugZoomMove[] };
   hookDuration: number;
   hookStart: number;
   tracks: CameraDebugTrack[];

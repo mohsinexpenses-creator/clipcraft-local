@@ -10,6 +10,23 @@ export function cameraDebugPositionAt(
   return cameraPositionAt(camera, t);
 }
 
+export function cameraDebugZoomAt(
+  path: CameraDebugData["zoom"],
+  t: number,
+): number {
+  if (!path) return 1;
+  let previous = path.start;
+  for (const move of path.moves) {
+    if (t <= move.t) return previous;
+    const progress = Math.max(0, Math.min(1, (t - move.t) / move.duration));
+    const eased = progress * progress * (3 - 2 * progress);
+    const zoom = previous + (move.zoom - previous) * eased;
+    if (progress < 1) return zoom;
+    previous = move.zoom;
+  }
+  return previous;
+}
+
 export function nearestCameraDebugFace(
   track: Pick<CameraDebugTrack, "points">,
   t: number,
@@ -39,7 +56,7 @@ export function cameraDebugRole(
   speakerTrackIds: ReadonlySet<number>,
 ): CameraDebugRole {
   if (trackId === activeTrackId) return "Speaker";
-  if (activeTrackId !== null && speakerTrackIds.has(trackId)) return "Listener";
+  if (activeTrackId !== null) return "Listener";
   if (speakerTrackIds.has(trackId)) return "Unknown";
   return "Other";
 }

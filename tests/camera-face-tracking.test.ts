@@ -34,6 +34,7 @@ import type { AsdResult } from '../worker/asd/index';
 import {
   cameraDebugPositionAt,
   cameraDebugRole,
+  cameraDebugZoomAt,
   nearestCameraDebugFace,
 } from '../lib/camera-debug';
 
@@ -64,7 +65,17 @@ test('face debug labels a null speaker window unknown, not listener', () => {
   assert.equal(cameraDebugRole(1, null, speakerIds), 'Unknown');
   assert.equal(cameraDebugRole(1, 2, speakerIds), 'Listener');
   assert.equal(cameraDebugRole(2, 2, speakerIds), 'Speaker');
+  assert.equal(cameraDebugRole(3, 2, speakerIds), 'Listener', 'a live listener need not become a speaker elsewhere');
   assert.equal(cameraDebugRole(3, null, speakerIds), 'Other');
+});
+
+test('face debug zoom follows the eased render zoom path', () => {
+  const zoom = { start: 1, moves: [{ t: 2, duration: 1, zoom: 2 }] };
+
+  assert.equal(cameraDebugZoomAt(zoom, 1.9), 1);
+  assert.equal(cameraDebugZoomAt(zoom, 2), 1);
+  assert.equal(cameraDebugZoomAt(zoom, 3), 2);
+  assert.equal(cameraDebugZoomAt(undefined, 3), 1);
 });
 
 test('face debug never reuses a previous-shot detection across a cut', () => {

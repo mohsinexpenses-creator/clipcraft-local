@@ -21,7 +21,7 @@ import type {
   CaptionPreset,
   ClipRecord,
 } from "@/lib/types"
-import { cameraDebugPositionAt, cameraDebugRole, nearestCameraDebugFace } from "@/lib/camera-debug"
+import { cameraDebugPositionAt, cameraDebugRole, cameraDebugZoomAt, nearestCameraDebugFace } from "@/lib/camera-debug"
 import { clipScore, formatTime, mediaUrlForOutputPath, scoreTone } from "@/lib/pipeline-ui"
 import { Button } from "@/components/ui/button"
 import {
@@ -163,10 +163,14 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
         } else {
           const win = cameraDebugPositionAt(debug.camera, sourceTime);
           const faceHeight = face.h ?? face.w / 0.8;
-          left = (face.cx - win.x - face.w / 2) / debug.cropW * 100;
-          top = (face.cy - win.y - faceHeight / 2) / debug.cropH * 100;
-          width = face.w / debug.cropW * 100;
-          height = faceHeight / debug.cropH * 100;
+          const zoom = cameraDebugZoomAt(debug.zoom, sourceTime);
+          const faceCenterX = (face.cx - win.x) / debug.cropW;
+          const faceCenterY = (face.cy - win.y) / debug.cropH;
+          const anchorY = debug.faceAnchorY ?? 0.32;
+          left = (0.5 + (faceCenterX - 0.5) * zoom - face.w * zoom / (2 * debug.cropW)) * 100;
+          top = (anchorY + (faceCenterY - anchorY) * zoom - faceHeight * zoom / (2 * debug.cropH)) * 100;
+          width = face.w * zoom / debug.cropW * 100;
+          height = faceHeight * zoom / debug.cropH * 100;
         }
 
         return (

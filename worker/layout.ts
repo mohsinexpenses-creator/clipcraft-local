@@ -41,10 +41,25 @@ import {
   buildLockedCamera,
   cameraPositionAt,
   filterSamples,
+  headExtent,
+  windowFor,
 } from './camera-lock';
 
 export const OUTPUT_WIDTH = 1080;
 export const OUTPUT_HEIGHT = 1920;
+export const TARGET_FACE_OUTPUT_WIDTH = 210;
+export const MAX_SPEAKER_FACE_ZOOM = 2;
+
+export interface FaceZoomMove {
+  t: number;
+  duration: number;
+  zoom: number;
+}
+
+export interface FaceZoomPath {
+  start: number;
+  moves: FaceZoomMove[];
+}
 
 export type LayoutMode = 'speaker-focus' | 'split-screen';
 
@@ -67,6 +82,8 @@ export interface SinglePlan {
   points: PanPoint[];
   /** Where the tracked face sits inside the window (0.5 = centred, <0.5 = higher). */
   faceAnchorY: number;
+  /** Smooth magnification for small followed faces; omitted when all faces are large enough. */
+  zoom?: FaceZoomPath;
   /**
    * The locked speaker camera (`CAMERA_MODE=locked`, default): a start position,
    * a handful of short eased glides and hard switches at source shot cuts. See
@@ -83,6 +100,117 @@ export interface SinglePlan {
    * worker log / clip card can tell the user rather than silently degrading.
    */
   splitFallbackReason?: string;
+}
+
+/** Keep the output face at least this wide, but never zoom out or exceed 2x. */
+export function speakerFaceZoom(
+  faceWidth: number,
+  cropWidth: number,
+  outputWidth = OUTPUT_WIDTH,
+): number {
+  if (!Number.isFinite(faceWidth) || faceWidth <= 0 || cropWidth <= 0 || outputWidth <= 0) {
+    return 1;
+  }
+  const outputFaceWidth = faceWidth * outputWidth / cropWidth;
+  return Math.max(1, Math.min(MAX_SPEAKER_FACE_ZOOM, TARGET_FACE_OUTPUT_WIDTH / outputFaceWidth));
+}
+
+function buildFaceZoomPath(
+  segments: Array<{ trackId: number; start: number; until: number }>,
+  tracks: Track[],
+  cropWidth: number,
+  cropHeight: number,
+  anchorY: number,
+  srcW: number,
+  srcH: number,
+  camera?: CameraPath,
+): FaceZoomPath {
+  const byId = new Map(tracks.map((track) => [track.id, track]));
+  const changes: Array<{ t: number; zoom: number }> = [];
+  let currentZoom = 1;
+  let previousUntil: number | null = null;
+
+  for (const segment of [...segments].sort((a, b) => a.start - b.start)) {
+    if (previousUntil !== null && segment.start > previousUntil + 0.05 && currentZoom > 1.01) {
+      changes.push({ t: previousUntil, zoom: 1 });
+      currentZoom = 1;
+    }
+
+    const track = byId.get(segment.trackId);
+    if (!track) continue;
+    const widths = track.points
+      .filter((point) => point.t >= segment.start && point.t <= segment.until)
+      .map((point) => point.w);
+    const faceWidth = widths.length > 0 ? median(widths) : track.avgW;
+    const samples = track.points.filter(
+      (point) => point.t >= segment.start && point.t <= segment.until,
+    );
+    const cx = samples.length > 0 ? median(samples.map((point) => point.cx)) : track.cx;
+    const cy = samples.length > 0 ? median(samples.map((point) => point.cy)) : track.cy;
+    const win = camera
+      ? cameraPositionAt(camera, (segment.start + segment.until) / 2)
+      : windowFor(cx, cy, {
+          srcW,
+          srcH,
+          cropW: cropWidth,
+          cropH: cropHeight,
+          anchorY,
+        });
+    const targetZoom = Math.min(
+      speakerFaceZoom(faceWidth, cropWidth),
+      maxSafeFaceZoom(
+        { t: (segment.start + segment.until) / 2, cx, cy, w: faceWidth },
+        win,
+        { cropW: cropWidth, cropH: cropHeight, anchorY },
+      ),
+    );
+    if (Math.abs(targetZoom - currentZoom) >= 0.025) {
+      const last = changes[changes.length - 1];
+      if (last && Math.abs(last.t - segment.start) < 1e-6) {
+        last.zoom = targetZoom;
+      } else {
+        changes.push({ t: segment.start, zoom: targetZoom });
+      }
+      currentZoom = targetZoom;
+    }
+    previousUntil = Math.max(previousUntil ?? segment.until, segment.until);
+  }
+
+  const moves = changes.map((change, index) => {
+    const next = changes[index + 1];
+    const available = next ? Math.max(0.05, next.t - change.t) : 0.35;
+    return {
+      ...change,
+      duration: Math.min(0.35, available),
+    };
+  });
+  return { start: 1, moves };
+}
+
+/** Maximum zoom around the portrait anchor that keeps the entire head in frame. */
+export function maxSafeFaceZoom(
+  face: CameraSample,
+  win: { x: number; y: number },
+  crop: { cropW: number; cropH: number; anchorY: number },
+): number {
+  const centerX = (face.cx - win.x) / crop.cropW;
+  const centerY = (face.cy - win.y) / crop.cropH;
+  const { halfW, up, down } = headExtent(face);
+  const extentX = halfW / crop.cropW;
+  const extentUp = up / crop.cropH;
+  const extentDown = down / crop.cropH;
+  const limits = [MAX_SPEAKER_FACE_ZOOM];
+
+  const limitFor = (anchor: number, center: number, before: number, after: number) => {
+    const beforeDelta = center - anchor - before;
+    const afterDelta = center - anchor + after;
+    if (beforeDelta < 0) limits.push(anchor / -beforeDelta);
+    if (afterDelta > 0) limits.push((1 - anchor) / afterDelta);
+  };
+
+  limitFor(0.5, centerX, extentX, extentX);
+  limitFor(crop.anchorY, centerY, extentUp, extentDown);
+  return Math.max(1, Math.min(...limits));
 }
 
 /** A vertical band of the 1080x1920 canvas (output pixels, top < bottom). */
@@ -892,6 +1020,16 @@ function buildLockedSinglePlan(
     cropH: settings.cropH,
     points: [],
     faceAnchorY: settings.anchorY,
+    zoom: buildFaceZoomPath(
+      plan.segments,
+      cameraTracks,
+      settings.cropW,
+      settings.cropH,
+      settings.anchorY,
+      settings.srcW,
+      settings.srcH,
+      plan.path,
+    ),
     camera: plan.path,
     cameraPlan: plan,
     cameraMode: 'locked',
@@ -928,7 +1066,26 @@ function buildLegacySinglePlan(
   // keyframes it needs (one lock anchor per segment + switch glides), and
   // re-smoothing them would reintroduce the drift toward the next speaker.
   // The fallback path (trackToPanPoints) still decimates internally.
-  return { mode: 'single', cropW, cropH, points, faceAnchorY, cameraMode: 'legacy' };
+  const zoom = buildFaceZoomPath(
+    cameraAsd.speakerSegments
+      .filter((segment): segment is typeof segment & { trackId: number } => segment.trackId !== null)
+      .map((segment) => ({ trackId: segment.trackId, start: segment.t0, until: segment.t1 })),
+    cameraTracks,
+    cropW,
+    cropH,
+    faceAnchorY,
+    settings.srcW,
+    settings.srcH,
+  );
+  return {
+    mode: 'single',
+    cropW,
+    cropH,
+    points,
+    faceAnchorY,
+    ...(zoom.moves.length > 0 ? { zoom } : {}),
+    cameraMode: 'legacy',
+  };
 }
 
 
@@ -1466,9 +1623,11 @@ export function buildSingleFilterParts(
       'hflip',
       `crop=${plan.cropW}:${plan.cropH}:'${expr.x}':'${expr.y}':exact=1`,
     ];
+    appendSpeakerZoom(lockedParts, plan, timeOffset);
     if (colorFilter) lockedParts.push(colorFilter);
     lockedParts.push(`scale=${outW}:${outH}:flags=lanczos`);
     lockedParts.push('format=yuv420p');
+    lockedParts.push('setsar=1');
     return lockedParts;
   }
 
@@ -1493,10 +1652,40 @@ export function buildSingleFilterParts(
     'hflip',
     `crop=${plan.cropW}:${plan.cropH}:'${xExpr}':'${yExpr}':exact=1`,
   ];
+  appendSpeakerZoom(parts, plan, timeOffset);
   if (colorFilter) parts.push(colorFilter);
   parts.push(`scale=${outW}:${outH}:flags=lanczos`);
   parts.push('format=yuv420p');
+  parts.push('setsar=1');
   return parts;
+}
+
+/** Enlarge only small followed faces, then return to the stable 9:16 window size. */
+function appendSpeakerZoom(parts: string[], plan: SinglePlan, timeOffset: number): void {
+  if (!plan.zoom || plan.zoom.moves.length === 0) return;
+  const zoom = buildFaceZoomExpression(plan.zoom, timeOffset);
+  parts.push(`scale=w='iw*(${zoom})':h='ih*(${zoom})':eval=frame`);
+  parts.push(
+    `crop=${plan.cropW}:${plan.cropH}:'(iw-${plan.cropW})/2':'(ih-${plan.cropH})*${plan.faceAnchorY}':exact=1`,
+  );
+}
+
+/** FFmpeg scale expression; smoothstep transitions never alter the source clock. */
+export function buildFaceZoomExpression(path: FaceZoomPath, timeOffset = 0): string {
+  if (path.moves.length === 0) return path.start.toFixed(3);
+  const time = timeOffset > 0 ? `(t+${timeOffset.toFixed(3)})` : 't';
+  const terms: string[] = [];
+  let previous = path.start;
+  for (const move of path.moves) {
+    const delta = move.zoom - previous;
+    previous = move.zoom;
+    if (Math.abs(delta) < 0.001) continue;
+    const u = `clip(((${time})-${move.t.toFixed(3)})/${Math.max(0.05, move.duration).toFixed(3)},0,1)`;
+    terms.push(`(${delta.toFixed(3)})*(3-2*${u})*pow(${u},2)`);
+  }
+  return terms.length > 0
+    ? `max(1,min(${MAX_SPEAKER_FACE_ZOOM},${path.start.toFixed(3)}+${terms.join('+')}))`
+    : path.start.toFixed(3);
 }
 
 /** Where a split graph reads from, what it is called and how its labels are namespaced. */
@@ -1555,7 +1744,7 @@ export function buildSplitFilterStatements(
       `[${prefix}s${i}]crop=${cell.cropW}:${cell.cropH}:'${expr.x}':'${expr.y}':exact=1,` +
       `scale=${cell.cellW}:${cell.cellH}:flags=lanczos,format=yuv420p`;
     if (i === 0) {
-      out.push(`${scaled},pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:${cell.cellX}:${cell.cellY}:color=black[${n === 1 ? output : `${prefix}o0`}]`);
+      out.push(`${scaled},pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:${cell.cellX}:${cell.cellY}:color=black${n === 1 ? ',setsar=1' : ''}[${n === 1 ? output : `${prefix}o0`}]`);
     } else {
       out.push(`${scaled}[${prefix}c${i}]`);
     }
@@ -1565,7 +1754,7 @@ export function buildSplitFilterStatements(
   for (let i = 1; i < n; i += 1) {
     const cell = plan.cells[i];
     const label = i === n - 1 ? output : `${prefix}o${i}`;
-    out.push(`[${prefix}o${i - 1}][${prefix}c${i}]overlay=${cell.cellX}:${cell.cellY}[${label}]`);
+    out.push(`[${prefix}o${i - 1}][${prefix}c${i}]overlay=${cell.cellX}:${cell.cellY}${i === n - 1 ? ',setsar=1' : ''}[${label}]`);
   }
   return out;
 }

@@ -83,6 +83,8 @@ export interface SpeakerEvidence {
   voiced: boolean;
   /** False when the best candidate is not clear enough to be worth a switch. */
   confident: boolean;
+  /** A decisive audio-visual model score over a multi-second window. */
+  modelVerified?: boolean;
   /** Best -> worst; only the first two are used for the decision. */
   candidates: Array<{ trackId: number; score: number }>;
 }
@@ -214,6 +216,23 @@ export function decideSpeaker(
     state.challengerConfidence = 0;
     if (state.current === null) return { trackId: null, reason: 'unknown' as SwitchReason };
     return { trackId: null, reason: 'no-candidate' };
+  }
+
+  if (evidence.modelVerified) {
+    const from = state.current;
+    if (from !== top.trackId) {
+      if (from !== null) {
+        state.previousSpeaker = from;
+        state.lastSwitchAt = evidence.t;
+        state.cooldowns.set(from, evidence.t + settings.cooldownSeconds);
+        state.repeatTurns.set(top.trackId, (state.repeatTurns.get(top.trackId) ?? 0) + 1);
+        state.repeatTurns.set(from, 0);
+        state.log.switches += 1;
+        state.log.confirmed.push({ t: evidence.t, from, to: top.trackId, reason: 'confirmed' });
+      }
+      adopt(state, top.trackId, evidence.t);
+    }
+    return { trackId: top.trackId, reason: from === null ? 'only' : 'confirmed' };
   }
 
   if (state.current === null) {

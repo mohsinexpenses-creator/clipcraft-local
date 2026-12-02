@@ -19,12 +19,15 @@ import path from 'node:path';
 import {
   buildSingleFilterParts,
   buildSinglePlan,
+  buildFaceZoomExpression,
   cameraExpressions,
   formatCameraPlanLog,
   formatCameraQaLog,
   getFilterGraphScriptThreshold,
   getSpeakerCameraSettings,
+  maxSafeFaceZoom,
   needsFilterScript,
+  speakerFaceZoom,
   sliceCameraPath,
   FILTER_GRAPH_SCRIPT_THRESHOLD,
 } from '../worker/layout';
@@ -51,6 +54,40 @@ import {
 
 const SRC = { w: 1920, h: 1080 };
 const ANCHOR_Y = 0.32;
+
+test('speaker face zoom enlarges small faces and leaves already-large faces alone', () => {
+  assert.equal(speakerFaceZoom(40, 608), 2);
+  assert.equal(speakerFaceZoom(160, 608), 1);
+  assert.equal(speakerFaceZoom(82, 404), 1, 'a face already above the target size is not magnified');
+  assert.equal(
+    maxSafeFaceZoom(
+      { t: 0, cx: 20, cy: 360, w: 40 },
+      { x: 0, y: 0 },
+      { cropW: 404, cropH: 720, anchorY: ANCHOR_Y },
+    ),
+    1,
+    'a face pressed against the source edge cannot be zoomed around the crop center',
+  );
+
+  const smallFace = track(1, 8, () => ({ cx: 900, cy: 420, w: 40 }));
+  const largeFace = track(2, 8, () => ({ cx: 900, cy: 420, w: 160 }));
+  const smallPlan = plan(asd([smallFace], [{ trackId: 1, t0: 0, t1: 8 }]));
+  const largePlan = plan(asd([largeFace], [{ trackId: 2, t0: 0, t1: 8 }]));
+
+  assert.equal(smallPlan.zoom?.moves[0].zoom, 2);
+  assert.equal(largePlan.zoom?.moves.length, 0);
+  assert.match(buildSingleFilterParts(smallPlan, SRC.w, SRC.h, 1080, 1920, '').join(','), /eval=frame/);
+});
+
+test('speaker zoom expression follows source time in the hook replay', () => {
+  const expression = buildFaceZoomExpression(
+    { start: 1, moves: [{ t: 12, duration: 0.35, zoom: 2 }] },
+    12,
+  );
+
+  assert.match(expression, /t\+12\.000/);
+  assert.match(expression, /clip\(/);
+});
 
 /** A person whose face centre follows `f(t)`, one sighting every 0.25 s. */
 function track(id: number, duration: number, f: (t: number) => { cx: number; cy: number; w?: number }): Track {

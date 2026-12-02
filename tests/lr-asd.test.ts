@@ -293,7 +293,7 @@ test('an ambiguous window is resolved by the audio-visual cue', async () => {
   });
   assert.ok(windows.length > 0, 'the tie must be reported as ambiguous');
   assert.deepEqual(windows[0].trackIds.slice().sort(), [1, 2]);
-  assert.equal(windows[0].reason, 'top-two-close');
+  assert.ok(windows.some((window) => window.reason === 'top-two-close'));
   // The verdict wins ties: person#2 holds the label for most of the clip.
   const winnerTime = result.segments
     .filter((segment) => segment.trackId === 2)
@@ -302,10 +302,10 @@ test('an ambiguous window is resolved by the audio-visual cue', async () => {
   assert.ok(result.ambiguousWindows.length > 0);
 });
 
-test('the referee is never consulted about a confident window', async () => {
-  // One face is large and moving with the audio, the other is small and still.
+test('a confident multi-face choice gets only its initial LR-ASD audit', async () => {
+  // One face is large and moving with the audio, the other is smaller but live.
   const strong = makeTrack(1, 600, 320, (index) => (index % 3 === 0 ? 0.08 : 0.02));
-  const weak = makeTrack(2, 1500, 110, () => 0.002);
+  const weak = makeTrack(2, 1500, 110, () => 0.04);
   let asked = 0;
   const result = await buildSpeakerTimeline({
     duration: DURATION,
@@ -323,8 +323,8 @@ test('the referee is never consulted about a confident window', async () => {
       },
     },
   });
-  assert.equal(asked, 0, 'a clear speaker must not cost an LR-ASD pass');
-  assert.equal(result.ambiguousWindows.length, 0);
+  assert.equal(asked, 1, 'only the first multi-face choice is audited');
+  assert.ok(result.ambiguousWindows.some((window) => window.reason === 'initial-speaker-selection'));
   assert.equal(result.segments.find((segment) => segment.trackId !== null)?.trackId, 1);
 });
 
@@ -400,6 +400,13 @@ test('LR-ASD hard-window extraction uses 25 fps and the original source width', 
   assert.ok(plan.maxFrames >= 45);
 });
 
+test('LR-ASD extraction offsets clip-relative windows by the source clip start', async () => {
+  const { lrAsdSourceWindowStart } = await import('../worker/asd/index');
+
+  assert.equal(lrAsdSourceWindowStart(689.4, 2.5), 691.9);
+  assert.equal(lrAsdSourceWindowStart(0, 2.5), 2.5);
+});
+
 test('LR-ASD is on by default with a bounded budget, and can be switched off', () => {
   const settings = getLrAsdSettings({});
   assert.equal(settings.enabled, true);
@@ -436,14 +443,17 @@ test('the coordinator scores only ambiguous windows, within budget, and stops th
   const keys = tied.ambiguous.map((window) => `${window.t0}|${window.t1}`);
   assert.equal(new Set(keys).size, keys.length);
 
-  // 2) A clear speaker: nothing to score, so the model is never loaded.
+  // 2) A clear cheap leader still gets one initial check when both faces qualify.
   const strong = makeTrack(1, 600, 320, (index) => (index % 3 === 0 ? 0.08 : 0.02));
-  const weak = makeTrack(2, 1500, 110, () => 0.002);
+  const weak = makeTrack(2, 1500, 110, () => 0.04);
   const clear = planLrAsdWindows(
     { ...input, tracks: [strong, weak], voice: voiceEnvelope(0.8) },
     { maxWindows: 3 },
   );
-  assert.equal(clear.ambiguous.length, 0);
+  assert.deepEqual(
+    clear.ambiguous.map((window) => window.reason),
+    ['initial-speaker-selection'],
+  );
 
   // 3) The budget is clamped and reported (the judging loop stops at it).
   const capped = planLrAsdWindows(input, { maxWindows: 2 });
@@ -451,4 +461,49 @@ test('the coordinator scores only ambiguous windows, within budget, and stops th
   assert.equal(planLrAsdWindows(input, { maxWindows: 9_999 }).budget, 200);
   // 4) And the pass costs nothing: the returned timeline is the no-model one.
   assert.deepEqual(capped.timeline.segments, tied.timeline.segments);
+});
+
+test('LR-ASD can identify a speaker when visible faces fail the cheap motion gate', async () => {
+  const { planLrAsdWindows } = await import('../worker/asd/index');
+  const tracks = [
+    makeTrack(1, 600, 120, () => 0.001),
+    makeTrack(2, 1300, 120, () => 0.001),
+  ];
+  const input = {
+    duration: DURATION,
+    fps: FPS,
+    voice: voiceEnvelope(0.7),
+    tracks,
+    frameWidth: FRAME_WIDTH,
+  };
+
+  const planned = planLrAsdWindows(input, { maxWindows: 24 });
+  const fallbackWindows = planned.ambiguous.filter(
+    (window) => window.reason === 'no-qualified-candidates',
+  );
+  assert.ok(fallbackWindows.length > 0);
+  assert.ok(
+    fallbackWindows.every((window) => window.t1 - window.t0 <= 2.5),
+    'model windows stay within the 75-frame budget at 25 fps',
+  );
+  assert.equal(
+    new Set(fallbackWindows.map((window) => `${window.t0}|${window.t1}`)).size,
+    fallbackWindows.length,
+    'adjacent low-motion decisions share one model window',
+  );
+
+  const resolved = buildSpeakerTimeline({
+    ...input,
+    referee: { judge: () => new Map([[1, 0.24], [2, 0.78]]) },
+  });
+  assert.ok(resolved.segments.every((segment) => segment.trackId === 2));
+
+  const inconclusive = buildSpeakerTimeline({
+    ...input,
+    referee: { judge: () => new Map([[1, 0.52], [2, 0.55]]) },
+  });
+  assert.ok(
+    inconclusive.segments.every((segment) => segment.trackId === null),
+    'a close model score remains unknown instead of guessing',
+  );
 });

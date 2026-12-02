@@ -220,6 +220,71 @@ test('mouth-open cue drives the decision when it is available (second method)', 
   assert.equal(winner?.trackId, 1, 'the person articulating with the audio wins');
 });
 
+test('LR-ASD can correct and hold the first multi-face speaker selection', () => {
+  const voice = patternVoice();
+  const largerListener = makeTrack(1, {
+    cx: 500,
+    w: 320,
+    motion: (i) => (voice[i] > 0.5 ? 0.9 : 0.1),
+  });
+  const speaker = makeTrack(2, {
+    cx: 1400,
+    w: 180,
+    motion: () => 0.04,
+  });
+  const auditWindows: string[] = [];
+  const { segments } = buildSpeakerTimeline({
+    duration: DURATION,
+    fps: FPS,
+    voice,
+    tracks: [largerListener, speaker],
+    frameWidth: FRAME_WIDTH,
+    referee: {
+      judge: (window) => {
+        auditWindows.push(window.reason);
+        return new Map([[1, 0.1], [2, 0.9]]);
+      },
+    },
+  });
+
+  assert.deepEqual(auditWindows.slice(0, 1), ['initial-speaker-selection']);
+  assert.ok(
+    segments.filter((segment) => segment.t0 < 3).every((segment) => segment.trackId === 2),
+    JSON.stringify(segments),
+  );
+});
+
+test('a decisive LR-ASD window switches away from a listener without another delay', () => {
+  const voice = new Array(DURATION * FPS).fill(0.8);
+  const challenger = makeTrack(1, {
+    cx: 500,
+    w: 240,
+    motion: (i) => (i < 4 ? 0.04 : 0.005),
+  });
+  const incumbent = makeTrack(2, {
+    cx: 1400,
+    w: 240,
+    motion: (i) => (i < 12 ? 0.9 : 0.005),
+  });
+  const { segments } = buildSpeakerTimeline({
+    duration: DURATION,
+    fps: FPS,
+    voice,
+    tracks: [challenger, incumbent],
+    frameWidth: FRAME_WIDTH,
+    referee: {
+      hasVerdict: (window) => window.reason === 'no-qualified-candidates' && window.t0 >= 2.5,
+      judge: (window) => window.reason === 'no-qualified-candidates'
+        ? new Map([[1, 0.98], [2, 0.62]])
+        : null,
+    },
+  });
+
+  const modelSwitch = switches(segments).find((change) => change.to === 1);
+  assert.ok(modelSwitch, JSON.stringify(segments));
+  assert.ok(modelSwitch.t <= 2.6, `model window was ignored until ${modelSwitch.t}s`);
+});
+
 test('reactive turn change: a new speaker takes the frame within ~1.5s of starting', () => {
   // The reported bug: A talks, B starts talking, and the frame lingers on A
   // for seconds (or never moves). With voice-gated motion + the reactive

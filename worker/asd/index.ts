@@ -287,16 +287,43 @@ export function getLrAsdSettings(
  */
 function collectAmbiguousWindows(input: SpeakerTimelineInput): AmbiguousWindow[] {
   const recorded: AmbiguousWindow[] = [];
+  const noQualified = new Map<
+    string,
+    { window: AmbiguousWindow; counts: Map<number, number> }
+  >();
   buildSpeakerTimeline({
     ...input,
     referee: {
       judge: (window) => {
-        recorded.push(window);
+        if (window.reason === "no-qualified-candidates") {
+          const key = windowKey(window);
+          let grouped = noQualified.get(key);
+          if (!grouped) {
+            grouped = { window: { ...window, trackIds: [] }, counts: new Map() };
+            noQualified.set(key, grouped);
+          }
+          for (const trackId of window.trackIds) {
+            grouped.counts.set(trackId, (grouped.counts.get(trackId) ?? 0) + 1);
+          }
+        } else {
+          recorded.push(window);
+        }
         return null; // no verdict: the timeline is exactly the no-model one
       },
     },
   });
-  return recorded;
+  const groupedWindows = [...noQualified.values()].map(({ window, counts }) => ({
+    ...window,
+    trackIds: [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2)
+      .map(([trackId]) => trackId),
+  }));
+  return [...groupedWindows, ...recorded].sort((a, b) => {
+    const priority = (window: AmbiguousWindow) =>
+      window.reason === "no-qualified-candidates" ? 0 : 1;
+    return priority(a) - priority(b) || a.t0 - b.t0;
+  });
 }
 
 /**
@@ -388,7 +415,7 @@ async function judgeAmbiguousWindows(context: {
       try {
         const sampled = await sampleSegmentFrames(
           context.videoPath,
-          window.t0,
+          lrAsdSourceWindowStart(context.window.start, window.t0),
           Math.max(0.2, window.t1 - window.t0),
           extraction.fps,
           extraction.maxFrames,
@@ -463,6 +490,11 @@ async function judgeAmbiguousWindows(context: {
     }
   }
   return verdicts;
+}
+
+/** Convert an analysis-window time into the absolute source-video timestamp. */
+export function lrAsdSourceWindowStart(sourceStart: number, windowStart: number): number {
+  return sourceStart + windowStart;
 }
 
 /**
@@ -1734,6 +1766,7 @@ export async function detectSpeakerTimeline(
                 referee: {
                   weight: lrAsdSettings.weight,
                   judge: (window) => verdicts.get(windowKey(window)) ?? null,
+                  hasVerdict: (window) => verdicts.has(windowKey(window)),
                 },
               });
         return {
