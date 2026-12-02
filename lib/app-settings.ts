@@ -344,6 +344,12 @@ export function sanitizeSettingsSection(
     case 'render': {
       const input = record(value, 'Render defaults');
       const out: Record<string, unknown> = {};
+      if (input.debugFaceBoxes !== undefined) {
+        if (typeof input.debugFaceBoxes !== 'boolean') {
+          throw badRequest('Face debug boxes must be enabled or disabled.');
+        }
+        out.debugFaceBoxes = input.debugFaceBoxes;
+      }
       if (input.layout !== undefined) out.layout = enumOf(input.layout, LAYOUTS, 'Layout');
       if (input.filterPreset !== undefined) {
         const filter = enumOf(input.filterPreset, FILTER_IDS, 'Filter preset');
@@ -574,6 +580,7 @@ export function resolveSettings(stored: StoredSettingsRows): { effective: AppSet
     : DEFAULT_RENDER_SETTINGS.filterPreset;
 
   sources.render = {
+    debugFaceBoxes: typeof renderStored.debugFaceBoxes === 'boolean' ? 'app' : 'default',
     layout: stringValue(renderStored.layout) ? 'app' : 'default',
     filterPreset: stringValue(renderStored.filterPreset) ? 'app' : 'default',
     captionPresetId: renderStored.captionPresetId !== undefined ? 'app' : 'default',
@@ -585,6 +592,9 @@ export function resolveSettings(stored: StoredSettingsRows): { effective: AppSet
   };
 
   const render: RenderDefaults = {
+    debugFaceBoxes: typeof renderStored.debugFaceBoxes === 'boolean'
+      ? renderStored.debugFaceBoxes
+      : DEFAULT_RENDER_SETTINGS.debugFaceBoxes,
     layout,
     filterPreset,
     captionPresetId: idValue(renderStored.captionPresetId) ?? null,

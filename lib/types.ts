@@ -334,6 +334,8 @@ export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 export type SettingsSource = "app" | "default";
 
 export interface RenderDefaults {
+  /** Show camera tracking diagnostics in dashboard previews only. */
+  debugFaceBoxes?: boolean;
   layout: ClipLayout;
   /** Id from `DEFAULT_FILTER_PRESETS`. */
   filterPreset: string;
@@ -353,6 +355,7 @@ export interface RenderDefaults {
 }
 
 export const DEFAULT_RENDER_SETTINGS: RenderDefaults = {
+  debugFaceBoxes: false,
   layout: DEFAULT_RENDER_OPTIONS.layout,
   filterPreset: DEFAULT_RENDER_OPTIONS.filterPreset,
   captionPresetId: null,

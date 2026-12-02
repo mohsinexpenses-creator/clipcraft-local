@@ -42,6 +42,7 @@ import { RenderSettingsPanel } from "@/components/render-settings-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
 import {
@@ -492,7 +493,7 @@ function RenderCard({
       settings={settings}
       dirty={draft !== null}
       onSave={() => void save()}
-      footnote="Applies from the next detection or re-render onwards"
+      footnote="Render defaults apply on the next render · face-box previews apply on the dashboard"
     >
       {configured ? <SourceChip source="app" className="-mb-1" /> : null}
       <RenderSettingsPanel
@@ -503,6 +504,25 @@ function RenderCard({
         overlayPresets={settings.options.overlayPresets}
         disabled={settings.busy === "save:render"}
       />
+      <div className="flex items-center justify-between gap-4 border-t pt-3">
+        <div className="min-w-0">
+          <Label htmlFor="debug-face-boxes" className="text-[12.5px] font-medium">
+            Face debug boxes in previews
+          </Label>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+            Show speaker and listener tracking labels on dashboard clips only. Exported videos are unchanged.
+          </p>
+        </div>
+        <Switch
+          id="debug-face-boxes"
+          checked={value.debugFaceBoxes ?? false}
+          onCheckedChange={(checked) =>
+            setDraft({ ...value, debugFaceBoxes: checked })
+          }
+          disabled={settings.busy === "save:render"}
+          aria-label="Show face debug boxes in previews"
+        />
+      </div>
     </SettingsCard>
   );
 }

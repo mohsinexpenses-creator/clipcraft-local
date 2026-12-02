@@ -7,7 +7,6 @@ import {
   Clock,
   Download,
   EllipsisVertical,
-  Eye,
   Film,
   Loader2,
   PencilLine,
@@ -22,7 +21,7 @@ import type {
   CaptionPreset,
   ClipRecord,
 } from "@/lib/types"
-import { cameraDebugPositionAt, nearestCameraDebugFace } from "@/lib/camera-debug"
+import { cameraDebugPositionAt, cameraDebugRole, nearestCameraDebugFace } from "@/lib/camera-debug"
 import { clipScore, formatTime, mediaUrlForOutputPath, scoreTone } from "@/lib/pipeline-ui"
 import { Button } from "@/components/ui/button"
 import {
@@ -126,11 +125,26 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
     debug.hookDuration > 0 && outputTime < debug.hookDuration
       ? debug.hookStart + outputTime
       : outputTime - debug.hookDuration;
+  const activeSegment = debug.speakerSegments.find(
+    (segment) => sourceTime >= segment.t0 && sourceTime < segment.t1,
+  );
+  const speakerTrackIds = new Set(
+    debug.speakerSegments.flatMap((segment) =>
+      segment.trackId === null ? [] : [segment.trackId],
+    ),
+  );
   return (
     <div className="pointer-events-none absolute inset-0 z-20" aria-hidden>
       {debug.tracks.map((track) => {
         const face = nearestCameraDebugFace(track, sourceTime, debug.shotCuts);
         if (!face) return null;
+        const role = cameraDebugRole(
+          track.id,
+          activeSegment?.trackId ?? null,
+          speakerTrackIds,
+        );
+        const isSpeaker = role === "Speaker";
+        const isListener = role === "Listener";
 
         let left = 0;
         let top = 0;
@@ -158,7 +172,10 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
         return (
           <div
             key={track.id}
-            className="absolute border-2 border-cyan-400 shadow-[0_0_0_1px_rgba(34,211,238,0.35)]"
+            className={cn(
+              "absolute border-2 shadow-[0_0_0_1px_rgba(34,211,238,0.25)]",
+              isSpeaker ? "border-emerald-400" : isListener ? "border-red-400" : "border-cyan-400",
+            )}
             style={{
               left: `${left}%`,
               top: `${top}%`,
@@ -167,9 +184,12 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
             }}
           >
             <span
-              className="absolute -top-5 left-0 whitespace-nowrap rounded-sm bg-cyan-600 px-1 py-0.5 text-[9px] font-bold text-white"
+              className={cn(
+                "absolute -top-5 left-0 whitespace-nowrap rounded-sm px-1 py-0.5 text-[9px] font-bold text-white",
+                isSpeaker ? "bg-emerald-600" : isListener ? "bg-red-600" : "bg-cyan-700",
+              )}
             >
-              Track #{track.id}
+              {isSpeaker ? "Speaker" : isListener ? "Listener" : role} #{track.id}
             </span>
           </div>
         );
@@ -181,6 +201,7 @@ function CameraFaceBoxes({ debug, outputTime }: { debug: CameraDebugData; output
 export interface ClipTileProps {
   clip: ClipRecord;
   captionPresets: CaptionPreset[];
+  showFaceDebugBoxes?: boolean;
   busy?: boolean;
   /** A B-roll job or plan edit is in flight for this clip. */
   brollBusy?: boolean;
@@ -196,6 +217,7 @@ export interface ClipTileProps {
 export function ClipTile({
   clip,
   captionPresets,
+  showFaceDebugBoxes = false,
   busy,
   brollBusy,
   onEdit,
@@ -209,7 +231,6 @@ export function ClipTile({
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const [engaged, setEngaged] = React.useState(false);
   const [analysisOpen, setAnalysisOpen] = React.useState(false);
-  const [debugFaces, setDebugFaces] = React.useState(false);
   const [debugTime, setDebugTime] = React.useState(0);
 
   const mediaUrl = mediaUrlForOutputPath(clip.outputPath);
@@ -240,7 +261,7 @@ export function ClipTile({
   };
 
   React.useEffect(() => {
-    if (!debugFaces) return;
+    if (!showFaceDebugBoxes) return;
     let frame = 0;
     const update = () => {
       if (videoRef.current) setDebugTime(videoRef.current.currentTime);
@@ -248,7 +269,7 @@ export function ClipTile({
     };
     frame = window.requestAnimationFrame(update);
     return () => window.cancelAnimationFrame(frame);
-  }, [debugFaces]);
+  }, [showFaceDebugBoxes]);
 
   return (
     <article
@@ -309,7 +330,7 @@ export function ClipTile({
             )}
           </div>
         )}
-        {debugFaces && clip.cameraDebug && (
+        {showFaceDebugBoxes && clip.cameraDebug && (
           <CameraFaceBoxes debug={clip.cameraDebug} outputTime={debugTime} />
         )}
 
@@ -334,26 +355,6 @@ export function ClipTile({
           <ScoreGauge score={score} />
         </div>
         <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
-          {isDone && clip.cameraDebug && (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                setDebugFaces((current) => !current);
-              }}
-              aria-pressed={debugFaces}
-              aria-label={debugFaces ? "Hide face debug boxes" : "Show face debug boxes"}
-              title={debugFaces ? "Hide face debug boxes" : "Show active-speaker face boxes"}
-              className={cn(
-                "flex size-8 items-center justify-center rounded-full ring-1 backdrop-blur-md transition-colors",
-                debugFaces
-                  ? "bg-emerald-500 text-white ring-emerald-300/60"
-                  : "bg-background/85 text-foreground/80 ring-border hover:bg-accent",
-              )}
-            >
-              <Eye className="size-4" />
-            </button>
-          )}
           <StatusChip clip={clip} />
           {rank !== undefined && (
             <span

@@ -39,6 +39,7 @@ import {
 } from "@/lib/pipeline-ui";
 import type { VideoListItem } from "@/lib/pipeline-ui";
 import { usePipeline } from "@/hooks/use-pipeline";
+import { useSettings } from "@/hooks/use-settings";
 import { sortClipsForGrid } from "@/lib/pipeline-ui";
 import { ClipTile } from "@/components/clip-tile";
 import { ClipEditDialog } from "@/components/clip-edit-dialog";
@@ -229,6 +230,7 @@ function DashboardContent() {
   const videoId = searchParams.get("videoId");
 
   const pipeline = usePipeline(videoId);
+  const appSettings = useSettings();
   const {
     videos,
     detail,
@@ -913,6 +915,7 @@ function DashboardContent() {
                         <ClipTile
                           clip={clip}
                           captionPresets={captionPresets}
+                          showFaceDebugBoxes={appSettings.effective?.render.debugFaceBoxes ?? false}
                           busy={
                             busy === `render:${clip._id}` ||
                             busy === `save:${clip._id}`

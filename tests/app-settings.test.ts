@@ -47,6 +47,7 @@ test('with nothing stored, the built-in defaults win and nothing is marked as ap
 
     assert.equal(effective.render.layout, 'speaker-focus');
     assert.equal(effective.render.filterPreset, 'vibrant');
+    assert.equal(effective.render.debugFaceBoxes, false);
     // The trap: an unset hook duration must NOT become 0, which would delete the hook.
     assert.equal(effective.render.hookDuration, 3);
     assert.equal(effective.render.ctaDuration, 2.5);
@@ -59,6 +60,7 @@ test('with nothing stored, the built-in defaults win and nothing is marked as ap
     assert.equal(effective.pipeline.autoDetect, true);
 
     assert.equal(sources.render?.hookDuration, 'default');
+    assert.equal(sources.render?.debugFaceBoxes, 'default');
     assert.equal(sources.worker?.clipConcurrency, 'default');
     assert.equal(sources.profanity?.audioMode, 'default');
   });
@@ -106,7 +108,7 @@ test('a stored section overrides the defaults, and only for the fields it contai
   withEnv({ WORKER_CONCURRENCY: '9', VIRAL_CONCURRENCY: '9', PROFANITY_AUDIO_MODE: 'off', DEEPGRAM_MODEL: 'whisper' }, () => {
     const { effective, sources } = resolveSettings({
       worker: { clipConcurrency: 2 },
-      render: { layout: 'split-screen' },
+      render: { layout: 'split-screen', debugFaceBoxes: true },
       ai: { deepgramModel: '' },
     });
 
@@ -120,6 +122,8 @@ test('a stored section overrides the defaults, and only for the fields it contai
     assert.equal(sources.worker?.clipConcurrency, 'app');
     assert.equal(sources.worker?.viralConcurrency, 'default');
     assert.equal(effective.render.layout, 'split-screen');
+    assert.equal(effective.render.debugFaceBoxes, true);
+    assert.equal(sources.render?.debugFaceBoxes, 'app');
     assert.equal(effective.render.filterPreset, 'vibrant', 'untouched fields keep their default');
     assert.equal(effective.ai.deepgramModel, 'nova-2', 'an empty stored model means the shipped model');
   });
@@ -162,6 +166,8 @@ test('stored values are clamped on the way in, not silently fixed on read', () =
   assert.throws(() => sanitizeSettingsSection('worker', { clipConcurrency: 99 }), /must be a number|between 1 and 8/);
   assert.throws(() => sanitizeSettingsSection('render', { layout: 'triptych' }), /Unknown Layout/);
   assert.throws(() => sanitizeSettingsSection('render', { filterPreset: 'not-a-filter' }), /Unknown Filter preset/);
+  assert.deepEqual(sanitizeSettingsSection('render', { debugFaceBoxes: false }), { debugFaceBoxes: false });
+  assert.throws(() => sanitizeSettingsSection('render', { debugFaceBoxes: 'yes' }), /enabled or disabled/);
   assert.throws(() => sanitizeSettingsSection('profanity', { audioMode: 'silence-please' }), /Unknown Profanity audio mode/);
   assert.throws(() => sanitizeSettingsSection('ai', { transcriptionProvider: 'elevenlabs' }), /Unknown Transcription provider/);
   assert.throws(() => sanitizeSettingsSection('nope' as never, {}), /Unknown settings section/);

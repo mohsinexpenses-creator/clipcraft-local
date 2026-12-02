@@ -390,7 +390,7 @@ function settingsToastNote(section: AppSettingsSection): string {
     case "pipeline":
       return "Used for the next upload, and for videos that have no settings of their own.";
     case "render":
-      return "Applies to clips nobody has edited - including the automatic render.";
+      return "Render defaults apply on the next render; face-box previews are dashboard-only.";
     case "ai":
       return "Used from the next AI call and the next transcription onwards.";
     case "worker":
