@@ -43,7 +43,7 @@ function captionFrom(id: string): CaptionPreset {
   return preset;
 }
 
-test("database startup seeds each separate theme card into a pre-existing database", async (t) => {
+test("database startup seeds both retained theme cards into a pre-existing database", async (t) => {
   const { db, openConnection } = createTemporaryDatabase(t);
   const addedThemeIds = DEFAULT_CAPTION_PRESETS.filter((preset) =>
     preset._id.startsWith("caption-theme-"),

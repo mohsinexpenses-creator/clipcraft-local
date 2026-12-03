@@ -822,26 +822,8 @@ export type CaptionAnimationStyle =
 
 /** Theme-library caption animations available to presets (rendered by Remotion). */
 export const CAPTION_THEME_NAMES = [
-  "karaoke",
   "kinetic-01",
-  "grape",
-  "poppin",
-  "aarit",
-  "soft-ai",
-  "gaming-stream",
   "pull-quote",
-  "waveform",
-  "staggered-stack",
-  "focus-dial",
-  "vertical-ticker",
-  "poster-stack",
-  "news-poster",
-  "cut-poster",
-  "staircase",
-  "split-column",
-  "editorial-columns",
-  "timestamp-ledger",
-  "split-bracket",
 ] as const;
 
 export type CaptionThemeName = (typeof CAPTION_THEME_NAMES)[number];
@@ -878,6 +860,8 @@ export interface CaptionPreset {
   strokeColor: string; // text outline stroke
   strokeWidth: number; // e.g. 2
   positionY: number; // percentage from bottom, e.g. 25
+  /** Horizontal offset from center in percent of the frame (-30 left, 30 right). */
+  positionX?: number;
   animationStyle: CaptionAnimationStyle;
   uppercase?: boolean;
   /** Optional rich multi-line styling. Omitted presets keep legacy one-line rendering. */

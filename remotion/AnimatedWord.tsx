@@ -33,8 +33,6 @@ interface AnimatedWordProps {
 
 /** 8-direction text outline; a real `-webkit-text-stroke` eats the glyph interiors. */
 function buildOutline(color: string, width: number): string {
-  if (!width || width <= 0) return "none";
-
   const offsets: Array<[number, number]> = [
     [width, 0],
     [-width, 0],
@@ -45,7 +43,15 @@ function buildOutline(color: string, width: number): string {
     [width, -width],
     [-width, -width],
   ];
-  const shadows = offsets.map(([x, y]) => `${x}px ${y}px 0 ${color}`);
+  const shadows = width > 0
+    ? offsets.map(([x, y]) => `${x}px ${y}px 0 ${color}`)
+    : [];
+  shadows.push(
+    ...offsets.map(([x, y]) => `${x}px ${y}px 0 rgba(255,255,255,0.95)`),
+  );
+  shadows.push(
+    ...offsets.map(([x, y]) => `${x * 2}px ${y * 2}px 0 rgba(0,0,0,0.95)`),
+  );
   shadows.push(
     `0 ${Math.round(width * 1.5)}px ${Math.round(width * 3)}px rgba(0,0,0,0.55)`,
   );
@@ -156,6 +162,9 @@ export const AnimatedWord: React.FC<AnimatedWordProps> = ({
   });
 
   const liftPx = (bottomLiftPercent / 100) * 1920;
+  const horizontalOffset = Number.isFinite(preset.positionX)
+    ? Math.max(-30, Math.min(30, preset.positionX ?? 0))
+    : 0;
   const slidePx = interpolate(fadeIn, [0, 1], [14, 0]);
 
   if (preset.lineStyles?.length) {
@@ -342,7 +351,7 @@ export const AnimatedWord: React.FC<AnimatedWordProps> = ({
     fontWeight: fontWeightToCss(fontWeight),
     textTransform: uppercase ? "uppercase" : "none",
     opacity,
-    transform: `translateY(${(slidePx + (1 - entrance) * 10).toFixed(2)}px) scale(${(0.96 + entrance * 0.04).toFixed(4)})`,
+    transform: `translateX(${(horizontalOffset / 0.9).toFixed(2)}%) translateY(${(slidePx + (1 - entrance) * 10).toFixed(2)}px) scale(${(0.96 + entrance * 0.04).toFixed(4)})`,
     lineHeight: 1.25,
   };
 

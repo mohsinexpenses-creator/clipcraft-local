@@ -37,6 +37,9 @@ export const CaptionThemeOverlay: React.FC<CaptionThemeOverlayProps> = ({
   const centerY = (band.top + band.bottom) / 2;
   const canvasScale = height / OVERLAY_CANVAS_HEIGHT;
   const captionScale = Math.min(1.2, Math.max(0.4, (preset.captionScale ?? 100) / 100));
+  const horizontalOffset = Number.isFinite(preset.positionX)
+    ? Math.max(-30, Math.min(30, preset.positionX ?? 0))
+    : 0;
   const offsetY = (centerY - OVERLAY_CANVAS_HEIGHT / 2) * canvasScale -
     (bottomLiftPercent / 100) * height;
 
@@ -49,10 +52,16 @@ export const CaptionThemeOverlay: React.FC<CaptionThemeOverlayProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          transform: `translateY(${offsetY.toFixed(2)}px)`,
+          transform: `translateX(${horizontalOffset}%) translateY(${offsetY.toFixed(2)}px)`,
         }}
       >
-        <div style={{ transform: `scale(${captionScale})`, transformOrigin: 'center center' }}>
+        <div
+          style={{
+            transform: `scale(${captionScale})`,
+            transformOrigin: 'center center',
+            filter: 'drop-shadow(0 0 1px rgba(255,255,255,0.95)) drop-shadow(0 0 2px rgba(0,0,0,0.95))',
+          }}
+        >
           <CaptionTheme
             data={selected.data}
             theme={theme}

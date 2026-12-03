@@ -24,25 +24,25 @@ function chunk(id: string, start: number, text: string): CaptionChunk {
   };
 }
 
-test("all caption themes are present in the typed catalog and vendor registry", () => {
+test("only Kinetic 01 and Pull Quote are selectable caption themes", () => {
   assert.deepEqual(
     CAPTION_THEME_CATALOG.map((theme) => theme.id),
     CAPTION_THEME_NAMES,
   );
-  assert.deepEqual(Object.keys(themeRegistry), CAPTION_THEME_NAMES);
-  assert.equal(CAPTION_THEME_CATALOG.length, 20);
+  assert.ok(CAPTION_THEME_NAMES.every((theme) => theme in themeRegistry));
+  assert.equal(CAPTION_THEME_CATALOG.length, 2);
   assert.ok(isCaptionThemeName("kinetic-01"));
   assert.ok(!isCaptionThemeName("unknown-theme"));
 
   assert.equal(
     DEFAULT_CAPTION_PRESETS.length,
-    20,
-    "the application keeps only the shipped theme captions",
+    2,
+    "only the retained caption themes are shipped",
   );
   assert.equal(
     DEFAULT_CAPTION_PRESETS.filter((preset) => preset.captionTheme).length,
-    20,
-    "each upstream theme has one caption preset",
+    2,
+    "each retained theme has one caption preset",
   );
   assert.deepEqual(
     DEFAULT_CAPTION_PRESETS.map((preset) => preset.captionTheme).sort(),
@@ -50,7 +50,7 @@ test("all caption themes are present in the typed catalog and vendor registry", 
   );
   assert.equal(
     new Set(DEFAULT_CAPTION_PRESETS.map((preset) => preset.captionTheme)).size,
-    20,
+    2,
   );
   assert.equal(DEFAULT_CAPTION_PRESETS[0].captionTheme, "kinetic-01");
   assert.equal(DEFAULT_CAPTION_PRESETS[0].name, "Kinetic 01");
@@ -114,7 +114,7 @@ test("retired caption themes are absent from the catalog and registry", () => {
 test("theme color override is default-off and changes only background, border and main text", () => {
   const caption = {
     ...DEFAULT_CAPTION_PRESETS[0],
-    captionTheme: "gaming-stream" as const,
+    captionTheme: "pull-quote" as const,
     themeColorOverride: true,
     highlightColor: "#00CC88",
   };
@@ -138,7 +138,7 @@ test("theme color override is default-off and changes only background, border an
 
   assert.equal(matchedHook.borderColor, "#00CC88");
   assert.equal(matchedCta.backgroundColor, "#00CC88");
-  assert.equal(matchedHook.textColor, "#FFFFFF");
+  assert.equal(matchedHook.textColor, "#F7F7F2");
   assert.equal(matchedCta.textColor, "#111111");
   for (const field of ["fontFamily", "fontWeight", "fontSize", "positionY", "borderWidth", "borderRadius", "animationStyle", "badgeBackgroundColor"] as const) {
     assert.equal(matchedHook[field], hookWithFont[field], `${field} remains style-owned`);

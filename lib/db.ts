@@ -847,6 +847,9 @@ function seedDefaults(db: SqliteDatabase): void {
     db.prepare(
       `DELETE FROM overlay_style_presets WHERE id IN (${RETIRED_OVERLAY_STYLE_PRESET_IDS.map(() => "?").join(",")})`,
     ).run(...RETIRED_OVERLAY_STYLE_PRESET_IDS);
+    db.prepare(
+      "DELETE FROM caption_presets WHERE id LIKE 'caption-theme-%' AND id NOT IN (?, ?)",
+    ).run("caption-theme-kinetic-01", "caption-theme-pull-quote");
 
     let captionDefaultExists = Boolean(
       db

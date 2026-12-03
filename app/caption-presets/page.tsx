@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   CaptionFontWeight,
-  CaptionLineStyle,
   CaptionPreset,
   CaptionThemeName,
   CustomFont,
@@ -281,12 +280,8 @@ export default function CaptionPresetsPage() {
   const [activePreset, setActivePreset] = useState<CaptionPreset>(
     DEFAULT_CAPTION_PRESETS[0],
   );
-  const [sampleHookText, setSampleHookText] = useState(
-    "THE 1 SECRET YOU WERE NEVER TOLD",
-  );
-  const [sampleCtaText, setSampleCtaText] = useState(
-    "FOLLOW FOR MORE BREAKDOWNS",
-  );
+  const sampleHookText = "THE 1 SECRET YOU WERE NEVER TOLD";
+  const sampleCtaText = "FOLLOW FOR MORE BREAKDOWNS";
   const [isSaving, setIsSaving] = useState(false);
   const [isSettingDefault, setIsSettingDefault] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -438,10 +433,10 @@ export default function CaptionPresetsPage() {
       strokeColor: "#000000",
       strokeWidth: 3,
       positionY: 28,
+      positionX: 0,
       animationStyle: "karaoke",
       uppercase: true,
       captionTheme: theme?.id,
-      themeColorOverride: false,
       isDefault: false,
     };
 
@@ -556,49 +551,6 @@ export default function CaptionPresetsPage() {
         err instanceof Error ? err.message : "Failed to delete caption preset.",
       );
     }
-  };
-
-  const patchLineStyle = (index: number, patch: Partial<CaptionLineStyle>) => {
-    const lineStyles = activePreset.lineStyles ?? [];
-    setActivePreset({
-      ...activePreset,
-      lineStyles: lineStyles.map((line, lineIndex) =>
-        lineIndex === index ? { ...line, ...patch } : line,
-      ),
-    });
-  };
-
-  const addLineStyle = () => {
-    const lineStyles = activePreset.lineStyles ?? [];
-    if (lineStyles.length >= 6) return;
-    setActivePreset({
-      ...activePreset,
-      lineStyles: [
-        ...lineStyles,
-        {
-          maxWords: 2,
-          fontFamily: activePreset.fontFamily,
-          fontSize: activePreset.fontSize,
-          fontWeight: activePreset.fontWeight,
-          textColor: activePreset.textColor,
-          highlightColor: activePreset.highlightColor,
-          strokeColor: activePreset.strokeColor,
-          strokeWidth: activePreset.strokeWidth,
-          uppercase: activePreset.uppercase ?? true,
-          animationStyle: activePreset.animationStyle,
-          lineHeight: 1.12,
-        },
-      ],
-    });
-  };
-
-  const removeLineStyle = (index: number) => {
-    const lineStyles = activePreset.lineStyles ?? [];
-    if (lineStyles.length <= 1) return;
-    setActivePreset({
-      ...activePreset,
-      lineStyles: lineStyles.filter((_, lineIndex) => lineIndex !== index),
-    });
   };
 
   /**
@@ -757,7 +709,6 @@ export default function CaptionPresetsPage() {
                   ) : (
                     filteredPresets.map((p) => {
                       const isActive = p._id === activePresetId;
-                      const rich = Boolean(p.lineStyles?.length);
                       const theme = getCaptionThemeDefinition(p.captionTheme);
                       return (
                         <button
@@ -792,18 +743,10 @@ export default function CaptionPresetsPage() {
                             ) : null}
                           </span>
                           <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                            <span>
-                              {theme
-                                ? `Theme · ${theme.label}`
-                                : (ANIMATION_LABELS[p.animationStyle] ??
-                                  p.animationStyle)}
-                            </span>
-                            <span className="text-muted-foreground/40">·</span>
-                            <span>
-                              {rich
-                                ? `${p.lineStyles!.length} line styles`
-                                : "single style"}
-                            </span>
+                            {theme
+                              ? `Theme · ${theme.label}`
+                              : (ANIMATION_LABELS[p.animationStyle] ??
+                                p.animationStyle)}
                           </span>
                         </button>
                       );
@@ -871,28 +814,6 @@ export default function CaptionPresetsPage() {
                       />
                     </div>
 
-                    <div className="space-y-2 sm:col-span-2">
-                      <Label htmlFor="sample-hook">
-                        Sample hook text (preview)
-                      </Label>
-                      <Input
-                        id="sample-hook"
-                        value={sampleHookText}
-                        onChange={(e) => setSampleHookText(e.target.value)}
-                      />
-                    </div>
-
-                    <div className="space-y-2 sm:col-span-2">
-                      <Label htmlFor="sample-cta">
-                        Sample CTA text (preview)
-                      </Label>
-                      <Input
-                        id="sample-cta"
-                        value={sampleCtaText}
-                        onChange={(e) => setSampleCtaText(e.target.value)}
-                      />
-                    </div>
-
                     <div className="space-y-4 rounded-lg border p-4 sm:col-span-2">
                       <div className="space-y-2">
                         <Label id="caption-theme-label">Caption theme</Label>
@@ -900,17 +821,22 @@ export default function CaptionPresetsPage() {
                           value={activePreset.captionTheme ?? "classic"}
                           onValueChange={(value) => {
                             if (value === "classic") {
-                              setActivePreset({ ...activePreset, captionTheme: undefined });
+                              setActivePreset({
+                                ...activePreset,
+                                captionTheme: undefined,
+                                lineStyles: undefined,
+                              });
                               return;
                             }
-                            const theme = getCaptionThemeDefinition(
-                              value as CaptionThemeName,
-                            );
+                            const theme = getCaptionThemeDefinition(value as CaptionThemeName);
                             if (!theme) return;
+                            const shippedTheme = DEFAULT_CAPTION_PRESETS.find(
+                              (preset) => preset.captionTheme === theme.id,
+                            );
                             setActivePreset({
                               ...activePreset,
                               captionTheme: theme.id,
-                              themeColorOverride: activePreset.themeColorOverride ?? false,
+                              lineStyles: shippedTheme?.lineStyles,
                               textColor: theme.captionPrimaryColor,
                               highlightColor: theme.captionAccentColor,
                             });
@@ -928,407 +854,11 @@ export default function CaptionPresetsPage() {
                             ))}
                           </SelectContent>
                         </Select>
-                        <p className="text-xs text-muted-foreground">
-                          {activePreset.captionTheme
-                            ? <>{getCaptionThemeDefinition(activePreset.captionTheme)?.description} Theme font: {getCaptionThemeDefinition(activePreset.captionTheme)?.captionFontFamily.split(",")[0]}. Size, placement and caption colors remain adjustable.</>
-                            : <>Classic editable captions use the selected font family directly, including registered custom fonts.</>}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          The {CAPTION_THEME_CATALOG.length} theme animations are rendered by Remotion in headless Chrome.
-                        </p>
                       </div>
-
-                      <div className="flex items-center justify-between gap-4 rounded-md border bg-muted/30 p-3">
-                        <div className="space-y-0.5">
-                          <Label htmlFor="theme-color-override">
-                            Use theme colors on Hook + CTA
-                          </Label>
-                          <p className="text-xs text-muted-foreground">
-                            Optional and off by default. Applies only theme-derived
-                            background, border and main text colors; the selected
-                            style keeps its font, layout, animation and badge.
-                          </p>
-                        </div>
-                        <Switch
-                          id="theme-color-override"
-                          checked={activePreset.themeColorOverride === true}
-                          onCheckedChange={(themeColorOverride) =>
-                            setActivePreset({
-                              ...activePreset,
-                              themeColorOverride,
-                            })
-                          }
-                        />
-                      </div>
-
-                      {activePreset.lineStyles?.length ? (
-                        <div className="space-y-4 border-t pt-4">
-                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div className="space-y-2">
-                              <Label id="line-alignment-label">
-                                Line alignment
-                              </Label>
-                              <Select
-                                value={activePreset.lineAlignment ?? "center"}
-                                onValueChange={(value) =>
-                                  setActivePreset({
-                                    ...activePreset,
-                                    lineAlignment:
-                                      value === "left" || value === "right"
-                                        ? value
-                                        : "center",
-                                  })
-                                }
-                              >
-                                <SelectTrigger aria-labelledby="line-alignment-label">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="left">Left</SelectItem>
-                                  <SelectItem value="center">Center</SelectItem>
-                                  <SelectItem value="right">Right</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <div className="space-y-2">
-                              <Label htmlFor="line-gap-input">
-                                Line gap (px)
-                              </Label>
-                              <Input
-                                id="line-gap-input"
-                                type="number"
-                                min={0}
-                                max={80}
-                                value={activePreset.lineGap ?? 5}
-                                onChange={(event) =>
-                                  setActivePreset({
-                                    ...activePreset,
-                                    lineGap: Math.max(
-                                      0,
-                                      Math.min(
-                                        80,
-                                        Number(event.target.value) || 0,
-                                      ),
-                                    ),
-                                  })
-                                }
-                              />
-                            </div>
-                          </div>
-
-                          {activePreset.lineStyles.map((line, index) => (
-                            <div
-                              key={`rich-line-${index}`}
-                              className="space-y-4 rounded-md bg-muted/40 p-4"
-                            >
-                              <div className="flex items-center justify-between">
-                                <h3 className="text-sm font-semibold">
-                                  Visual line {index + 1}
-                                </h3>
-                                {activePreset.lineStyles!.length > 1 && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => removeLineStyle(index)}
-                                  >
-                                    Remove line
-                                  </Button>
-                                )}
-                              </div>
-                              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                <div className="space-y-2">
-                                  <Label id={`line-font-label-${index}`}>
-                                    Font family
-                                  </Label>
-                                  <Select
-                                    value={
-                                      line.fontFamily ?? activePreset.fontFamily
-                                    }
-                                    onValueChange={(value) =>
-                                      patchLineStyle(index, {
-                                        fontFamily: value ?? activePreset.fontFamily,
-                                      })
-                                    }
-                                  >
-                                    <SelectTrigger aria-labelledby={`line-font-label-${index}`}>
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {!fontOptions.some((font) => font.value === (line.fontFamily ?? activePreset.fontFamily)) ? (
-                                        <SelectItem value={line.fontFamily ?? activePreset.fontFamily}>Current saved font</SelectItem>
-                                      ) : null}
-                                      {fontOptions.map((font) => (
-                                        <SelectItem key={`${font.value}-${index}`} value={font.value}>
-                                          {font.label}{font.custom ? " · custom" : ""}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-                                <div className="space-y-2">
-                                  <Label htmlFor={`line-max-words-${index}`}>
-                                    Maximum words on this line
-                                  </Label>
-                                  <Input
-                                    id={`line-max-words-${index}`}
-                                    type="number"
-                                    min={1}
-                                    max={8}
-                                    value={line.maxWords ?? 4}
-                                    onChange={(event) =>
-                                      patchLineStyle(index, {
-                                        maxWords: Math.max(
-                                          1,
-                                          Math.min(
-                                            8,
-                                            Math.round(
-                                              Number(event.target.value) || 1,
-                                            ),
-                                          ),
-                                        ),
-                                      })
-                                    }
-                                  />
-                                </div>
-                                <div className="space-y-2">
-                                  <Label id={`line-weight-label-${index}`}>
-                                    Line font weight
-                                  </Label>
-                                  <Select
-                                    value={
-                                      line.fontWeight ?? activePreset.fontWeight
-                                    }
-                                    onValueChange={(value) =>
-                                      patchLineStyle(index, {
-                                        fontWeight:
-                                          (value as CaptionPreset["fontWeight"]) ||
-                                          activePreset.fontWeight,
-                                      })
-                                    }
-                                  >
-                                    <SelectTrigger
-                                      aria-labelledby={`line-weight-label-${index}`}
-                                    >
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="normal">
-                                        Normal
-                                      </SelectItem>
-                                      <SelectItem value="bold">Bold</SelectItem>
-                                      <SelectItem value="extra-bold">
-                                        Extra bold
-                                      </SelectItem>
-                                      <SelectItem value="black">
-                                        Black
-                                      </SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-                                <div className="space-y-2">
-                                  <Label id={`line-animation-label-${index}`}>
-                                    Line animation
-                                  </Label>
-                                  <Select
-                                    value={
-                                      line.animationStyle ??
-                                      activePreset.animationStyle
-                                    }
-                                    onValueChange={(value) =>
-                                      patchLineStyle(index, {
-                                        animationStyle:
-                                          (value as CaptionPreset["animationStyle"]) ||
-                                          activePreset.animationStyle,
-                                      })
-                                    }
-                                  >
-                                    <SelectTrigger
-                                      aria-labelledby={`line-animation-label-${index}`}
-                                    >
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="karaoke">
-                                        Karaoke
-                                      </SelectItem>
-                                      <SelectItem value="word-pop">
-                                        Word pop
-                                      </SelectItem>
-                                      <SelectItem value="fade-in">
-                                        Fade in
-                                      </SelectItem>
-                                      <SelectItem value="static">
-                                        Static
-                                      </SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-                                <div className="space-y-3 sm:col-span-2">
-                                  <div className="flex items-center justify-between">
-                                    <Label htmlFor={`line-font-size-${index}`}>
-                                      Line font size
-                                    </Label>
-                                    <span className="text-xs text-muted-foreground">
-                                      {line.fontSize ?? activePreset.fontSize}px
-                                    </span>
-                                  </div>
-                                  <Slider
-                                    id={`line-font-size-${index}`}
-                                    min={12}
-                                    max={120}
-                                    value={
-                                      line.fontSize ?? activePreset.fontSize
-                                    }
-                                    onValueChange={(fontSize) =>
-                                      patchLineStyle(index, { fontSize })
-                                    }
-                                    aria-label={`Line ${index + 1} font size`}
-                                  />
-                                </div>
-                                <ColorField
-                                  label="Line text color"
-                                  value={
-                                    line.textColor ?? activePreset.textColor
-                                  }
-                                  onChange={(textColor) =>
-                                    patchLineStyle(index, { textColor })
-                                  }
-                                />
-                                <ColorField
-                                  label="Line active-word highlight"
-                                  value={
-                                    line.highlightColor ??
-                                    activePreset.highlightColor
-                                  }
-                                  onChange={(highlightColor) =>
-                                    patchLineStyle(index, { highlightColor })
-                                  }
-                                />
-                                <ColorField
-                                  label="Line stroke color"
-                                  value={
-                                    line.strokeColor ?? activePreset.strokeColor
-                                  }
-                                  onChange={(strokeColor) =>
-                                    patchLineStyle(index, { strokeColor })
-                                  }
-                                />
-                                <div className="space-y-3">
-                                  <div className="flex items-center justify-between">
-                                    <Label>Line stroke width</Label>
-                                    <span className="text-xs text-muted-foreground">
-                                      {line.strokeWidth ??
-                                        activePreset.strokeWidth}
-                                      px
-                                    </span>
-                                  </div>
-                                  <Slider
-                                    min={0}
-                                    max={20}
-                                    value={
-                                      line.strokeWidth ??
-                                      activePreset.strokeWidth
-                                    }
-                                    onValueChange={(strokeWidth) =>
-                                      patchLineStyle(index, { strokeWidth })
-                                    }
-                                    aria-label={`Line ${index + 1} stroke width`}
-                                  />
-                                </div>
-                                <div className="space-y-2">
-                                  <Label htmlFor={`line-spacing-${index}`}>
-                                    Letter spacing (px)
-                                  </Label>
-                                  <Input
-                                    id={`line-spacing-${index}`}
-                                    type="number"
-                                    min={-5}
-                                    max={30}
-                                    step={0.1}
-                                    value={line.letterSpacing ?? 0}
-                                    onChange={(event) =>
-                                      patchLineStyle(index, {
-                                        letterSpacing: Math.max(
-                                          -5,
-                                          Math.min(
-                                            30,
-                                            Number(event.target.value) || 0,
-                                          ),
-                                        ),
-                                      })
-                                    }
-                                  />
-                                </div>
-                                <div className="space-y-2">
-                                  <Label htmlFor={`line-height-${index}`}>
-                                    Line height multiplier
-                                  </Label>
-                                  <Input
-                                    id={`line-height-${index}`}
-                                    type="number"
-                                    min={0.75}
-                                    max={2.5}
-                                    step={0.05}
-                                    value={line.lineHeight ?? 1.12}
-                                    onChange={(event) =>
-                                      patchLineStyle(index, {
-                                        lineHeight: Math.max(
-                                          0.75,
-                                          Math.min(
-                                            2.5,
-                                            Number(event.target.value) || 1.12,
-                                          ),
-                                        ),
-                                      })
-                                    }
-                                  />
-                                </div>
-                                <div className="flex items-center justify-between rounded-md border p-3">
-                                  <Label htmlFor={`line-uppercase-${index}`}>
-                                    Uppercase
-                                  </Label>
-                                  <Switch
-                                    id={`line-uppercase-${index}`}
-                                    checked={
-                                      line.uppercase ??
-                                      activePreset.uppercase ??
-                                      true
-                                    }
-                                    onCheckedChange={(uppercase) =>
-                                      patchLineStyle(index, { uppercase })
-                                    }
-                                  />
-                                </div>
-                                <div className="flex items-center justify-between rounded-md border p-3">
-                                  <Label htmlFor={`line-italic-${index}`}>
-                                    Italic
-                                  </Label>
-                                  <Switch
-                                    id={`line-italic-${index}`}
-                                    checked={line.italic ?? false}
-                                    onCheckedChange={(italic) =>
-                                      patchLineStyle(index, { italic })
-                                    }
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={addLineStyle}
-                            disabled={activePreset.lineStyles.length >= 6}
-                          >
-                            <Plus />
-                            Add line style
-                          </Button>
-                        </div>
-                      ) : null}
                     </div>
 
+                    {!activePreset.captionTheme && (
+                    <>
                     <div className="space-y-2">
                       <Label id="font-family-label">Font family</Label>
                       <Select
@@ -1343,7 +873,9 @@ export default function CaptionPresetsPage() {
                             // Selecting a custom family opts into the editable
                             // renderer so the live preview and final render both
                             // visibly use the uploaded face.
-                            ...(custom ? { captionTheme: undefined } : {}),
+                            ...(custom
+                              ? { captionTheme: undefined, lineStyles: undefined }
+                              : {}),
                           });
                         }}
                       >
@@ -1415,6 +947,8 @@ export default function CaptionPresetsPage() {
                         </SelectContent>
                       </Select>
                     </div>
+                    </>
+                    )}
 
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -1425,34 +959,12 @@ export default function CaptionPresetsPage() {
                       </div>
                       <Slider
                         min={24}
-                        max={72}
+                        max={120}
                         value={activePreset.fontSize}
                         onValueChange={(v) =>
                           setActivePreset({ ...activePreset, fontSize: v })
                         }
                         aria-label="Font size"
-                      />
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <Label>Caption scale</Label>
-                        <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                          {activePreset.captionScale ?? 100}%
-                        </span>
-                      </div>
-                      <Slider
-                        min={40}
-                        max={100}
-                        step={5}
-                        value={activePreset.captionScale ?? 100}
-                        onValueChange={(v) =>
-                          setActivePreset({
-                            ...activePreset,
-                            captionScale: v,
-                          })
-                        }
-                        aria-label="Caption scale"
                       />
                     </div>
 
@@ -1474,6 +986,29 @@ export default function CaptionPresetsPage() {
                       />
                     </div>
 
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <Label>Horizontal position</Label>
+                        <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                          {(activePreset.positionX ?? 0) === 0
+                            ? "Center"
+                            : `${Math.abs(activePreset.positionX ?? 0)}% ${
+                                (activePreset.positionX ?? 0) < 0 ? "left" : "right"
+                              }`}
+                        </span>
+                      </div>
+                      <Slider
+                        min={-30}
+                        max={30}
+                        step={1}
+                        value={activePreset.positionX ?? 0}
+                        onValueChange={(positionX) =>
+                          setActivePreset({ ...activePreset, positionX })
+                        }
+                        aria-label="Horizontal position"
+                      />
+                    </div>
+
                     <ColorField
                       label="Text color"
                       value={activePreset.textColor}
@@ -1490,6 +1025,8 @@ export default function CaptionPresetsPage() {
                       }
                     />
 
+                    {!activePreset.captionTheme && (
+                    <>
                     <ColorField
                       label="Stroke color"
                       value={activePreset.strokeColor}
@@ -1536,6 +1073,8 @@ export default function CaptionPresetsPage() {
                         }
                       />
                     </div>
+                    </>
+                    )}
                   </div>
                 </CardContent>
 
@@ -1592,7 +1131,7 @@ export default function CaptionPresetsPage() {
             sticky and its player is sized from the viewport HEIGHT, so scrolling
             through a long style list never moves (or outgrows) the preview. */}
         <div
-          className="animate-fade-up w-full min-w-0 lg:w-[420px] lg:shrink-0 lg:col-span-5"
+          className="animate-fade-up lg:shrink-0 lg:col-span-5"
           style={{ animationDelay: "120ms" }}
         >
           <div className="flex flex-col gap-3 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start">

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, OffthreadVideo, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Img, OffthreadVideo, useCurrentFrame, useVideoConfig } from 'remotion';
 import { CaptionPreset, OverlayStylePreset, RemotionCustomFontFace, WordTimestamp } from '../lib/types';
 import { AnimatedWord, CaptionChunk } from './AnimatedWord';
 import { getCaptionChunkWordLimit } from '../lib/caption-layout';
@@ -57,6 +57,10 @@ export interface CaptionCompositionProps {
   ctaStyle?: OverlayStylePreset;
   /** Registered custom faces for this isolated preview/render. */
   customFonts?: RemotionCustomFontFace[];
+  /** Preview-only background selector; omitted for real compositions and exports. */
+  previewBackground?: 'default' | 'light-person' | 'dark-person';
+  /** Preview-only TikTok UI overlay. */
+  showTikTokOverlay?: boolean;
   /**
    * Scale of the usual caption lift while the CTA card is on screen (1 = default,
    * 0 = captions stay put). The split-screen layout places the CTA clear of the
@@ -177,6 +181,8 @@ export const CaptionComposition: React.FC<CaptionCompositionProps> = ({
   hookStyle,
   ctaStyle,
   customFonts,
+  previewBackground = 'default',
+  showTikTokOverlay = false,
   // captionLiftScale is accepted for compatibility but unused: the cards are
   // stacked ABOVE the captions now, so captions never move out of their way.
 }) => {
@@ -254,6 +260,20 @@ export const CaptionComposition: React.FC<CaptionCompositionProps> = ({
     <AbsoluteFill style={{ backgroundColor: '#0F172A', overflow: 'hidden' }}>
       {videoSrc ? (
         fullFrame
+      ) : previewBackground === 'light-person' || previewBackground === 'dark-person' ? (
+        <AbsoluteFill>
+          <Img
+            src={previewBackground === 'light-person'
+              ? '/caption-preview-light.webp'
+              : '/caption-preview-dark.webp'}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              filter: previewBackground === 'dark-person' ? 'brightness(0.62)' : undefined,
+            }}
+          />
+        </AbsoluteFill>
       ) : (
         <AbsoluteFill
           style={{
@@ -322,6 +342,22 @@ export const CaptionComposition: React.FC<CaptionCompositionProps> = ({
           fps={fps}
           style={themedCtaStyle}
           topPercent={ctaTopPercent}
+        />
+      ) : null}
+
+      {showTikTokOverlay ? (
+        <Img
+          src="/tiktok-overlay.webp"
+          style={{
+            position: 'absolute',
+            bottom: 50,
+            left: '50%',
+            width: '100%',
+            height: 'auto',
+            transform: 'translateX(-50%)',
+            pointerEvents: 'none',
+            zIndex: 30,
+          }}
         />
       ) : null}
     </AbsoluteFill>

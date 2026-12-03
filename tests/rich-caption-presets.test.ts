@@ -7,14 +7,12 @@ import { DEFAULT_CAPTION_PRESETS } from "../lib/presets";
 import { splitCaptionWordsIntoLines } from "../lib/caption-layout";
 import { CAPTION_THEME_NAMES } from "../lib/types";
 
-test("the built-in caption catalogue only ships current theme presets", () => {
+test("the built-in caption catalogue only ships Kinetic 01 and Pull Quote", () => {
   assert.deepEqual(
     DEFAULT_CAPTION_PRESETS.map((preset) => preset._id),
     [
       "caption-theme-kinetic-01",
-      ...CAPTION_THEME_NAMES.filter((theme) => theme !== "kinetic-01").map(
-        (theme) => `caption-theme-${theme}`,
-      ),
+      "caption-theme-pull-quote",
     ],
   );
   assert.equal(DEFAULT_CAPTION_PRESETS.length, CAPTION_THEME_NAMES.length);
@@ -66,14 +64,5 @@ test("each theme preset uses the default three-word line capacity unless it has 
     )[0].words.length;
 
   assert.equal(firstLineWords("caption-theme-kinetic-01"), 3);
-  assert.equal(firstLineWords("caption-theme-karaoke"), 3);
-  assert.equal(firstLineWords("caption-theme-grape"), 3);
   assert.equal(firstLineWords("caption-theme-pull-quote"), 6);
-  assert.equal(firstLineWords("caption-theme-waveform"), 6);
-  assert.equal(firstLineWords("caption-theme-staggered-stack"), 5);
-  assert.equal(firstLineWords("caption-theme-focus-dial"), 6);
-  assert.equal(firstLineWords("caption-theme-vertical-ticker"), 5);
-  assert.equal(firstLineWords("caption-theme-staircase"), 5);
-  assert.equal(firstLineWords("caption-theme-poster-stack"), 6);
-  assert.equal(firstLineWords("caption-theme-split-column"), 6);
 });

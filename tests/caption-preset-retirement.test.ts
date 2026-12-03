@@ -4,7 +4,7 @@ import { DEFAULT_CAPTION_PRESETS } from "../lib/presets";
 import { CAPTION_THEME_NAMES } from "../lib/types";
 import { createTemporaryDatabase } from "./sqlite-test-helpers";
 
-test("theme-only seed keeps the shipped caption themes and preserves custom rows", (t) => {
+test("startup retires old shipped themes and preserves custom rows", (t) => {
   const { db, openConnection } = createTemporaryDatabase(t);
 
   db.prepare("UPDATE caption_presets SET is_default = 0").run();
@@ -14,6 +14,7 @@ test("theme-only seed keeps the shipped caption themes and preserves custom rows
   );
   insert.run("legacy-theme-backup", "Legacy", 1);
   insert.run("user-custom-style", "Mine", 0);
+  insert.run("caption-theme-waveform", "Waveform", 0);
 
   const reopened = openConnection();
   const rows = reopened
@@ -35,6 +36,12 @@ test("theme-only seed keeps the shipped caption themes and preserves custom rows
   assert.ok(
     ids.includes("caption-theme-kinetic-01"),
     "the default theme entry exists",
+  );
+  assert.ok(ids.includes("caption-theme-pull-quote"), "Pull Quote exists");
+  assert.deepEqual(
+    ids.filter((id) => id.startsWith("caption-theme-")).sort(),
+    ["caption-theme-kinetic-01", "caption-theme-pull-quote"],
+    "only retained built-in caption theme rows remain",
   );
   assert.ok(
     rows

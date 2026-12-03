@@ -90,6 +90,7 @@ function coerceCaptionPreset(body: Record<string, unknown>, id: string): Caption
     strokeColor: optionalColor(body.strokeColor) ?? '#000000',
     strokeWidth: boundedNumber(body.strokeWidth, 3, 0, 20),
     positionY: boundedNumber(body.positionY, 25, 0, 100),
+    positionX: boundedNumber(body.positionX, 0, -30, 30),
     animationStyle,
     uppercase: typeof body.uppercase === 'boolean' ? body.uppercase : true,
     ...(lineStyles !== undefined ? { lineStyles } : {}),
