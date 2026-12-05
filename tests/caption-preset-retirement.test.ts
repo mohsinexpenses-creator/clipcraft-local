@@ -8,6 +8,10 @@ test("startup retires old shipped themes and preserves custom rows", (t) => {
   const { db, openConnection } = createTemporaryDatabase(t);
 
   db.prepare("UPDATE caption_presets SET is_default = 0").run();
+  db.prepare("UPDATE caption_presets SET name = ? WHERE id = ?").run(
+    "My Customize Everything edit",
+    "caption-theme-customize-everything",
+  );
   const insert = db.prepare(
     `INSERT INTO caption_presets (id, name, is_default, created_at, updated_at, config_json)
      VALUES (?, ?, ?, 'x', 'x', '{}')`,
@@ -18,8 +22,8 @@ test("startup retires old shipped themes and preserves custom rows", (t) => {
 
   const reopened = openConnection();
   const rows = reopened
-    .prepare("SELECT id, is_default FROM caption_presets")
-    .all() as Array<{ id: string; is_default: number | null }>;
+    .prepare("SELECT id, is_default, name FROM caption_presets")
+    .all() as Array<{ id: string; is_default: number | null; name: string }>;
   const ids = rows.map((row) => row.id);
 
   assert.equal(DEFAULT_CAPTION_PRESETS.length, CAPTION_THEME_NAMES.length);
@@ -38,10 +42,20 @@ test("startup retires old shipped themes and preserves custom rows", (t) => {
     "the default theme entry exists",
   );
   assert.ok(ids.includes("caption-theme-pull-quote"), "Pull Quote exists");
+  assert.ok(ids.includes("caption-theme-customize-everything"), "Customize Everything exists");
+  assert.equal(
+    rows.find((row) => row.id === "caption-theme-customize-everything")?.name,
+    "My Customize Everything edit",
+    "startup preserves edits to a shipped caption theme",
+  );
   assert.deepEqual(
     ids.filter((id) => id.startsWith("caption-theme-")).sort(),
-    ["caption-theme-kinetic-01", "caption-theme-pull-quote"],
-    "only retained built-in caption theme rows remain",
+    [
+      "caption-theme-customize-everything",
+      "caption-theme-kinetic-01",
+      "caption-theme-pull-quote",
+    ],
+    "only current built-in caption theme rows remain",
   );
   assert.ok(
     rows

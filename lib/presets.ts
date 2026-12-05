@@ -54,7 +54,7 @@ const THEME_CAPTION_PRESETS: CaptionPreset[] = CAPTION_THEME_CATALOG.filter(
   _id: `caption-theme-${theme.id}`,
   name: theme.label,
   fontFamily: "Poppins, Arial, sans-serif",
-  fontSize: 64,
+  fontSize: theme.id === "customize-everything" ? 96 : 64,
   captionScale: 100,
   fontWeight: "black",
   textColor: theme.captionPrimaryColor,
@@ -66,9 +66,9 @@ const THEME_CAPTION_PRESETS: CaptionPreset[] = CAPTION_THEME_CATALOG.filter(
   uppercase: true,
   lineStyles: [
     {
-      maxWords: theme.id === "pull-quote" ? 6 : 3,
+      maxWords: theme.id === "pull-quote" ? 6 : theme.id === "customize-everything" ? 2 : 3,
       fontFamily: "Poppins, Arial, sans-serif",
-      fontSize: 64,
+      fontSize: theme.id === "customize-everything" ? 96 : 64,
       fontWeight: "black",
       textColor: theme.captionPrimaryColor,
       highlightColor: theme.captionAccentColor,

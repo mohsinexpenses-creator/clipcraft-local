@@ -24,25 +24,26 @@ function chunk(id: string, start: number, text: string): CaptionChunk {
   };
 }
 
-test("only Kinetic 01 and Pull Quote are selectable caption themes", () => {
+test("shipped Remotion themes are selectable caption themes", () => {
   assert.deepEqual(
     CAPTION_THEME_CATALOG.map((theme) => theme.id),
     CAPTION_THEME_NAMES,
   );
   assert.ok(CAPTION_THEME_NAMES.every((theme) => theme in themeRegistry));
-  assert.equal(CAPTION_THEME_CATALOG.length, 2);
+  assert.equal(CAPTION_THEME_CATALOG.length, 3);
   assert.ok(isCaptionThemeName("kinetic-01"));
+  assert.ok(isCaptionThemeName("customize-everything"));
   assert.ok(!isCaptionThemeName("unknown-theme"));
 
   assert.equal(
     DEFAULT_CAPTION_PRESETS.length,
-    2,
-    "only the retained caption themes are shipped",
+    3,
+    "each selectable caption theme is shipped",
   );
   assert.equal(
     DEFAULT_CAPTION_PRESETS.filter((preset) => preset.captionTheme).length,
-    2,
-    "each retained theme has one caption preset",
+    3,
+    "each selectable theme has one caption preset",
   );
   assert.deepEqual(
     DEFAULT_CAPTION_PRESETS.map((preset) => preset.captionTheme).sort(),
@@ -50,10 +51,14 @@ test("only Kinetic 01 and Pull Quote are selectable caption themes", () => {
   );
   assert.equal(
     new Set(DEFAULT_CAPTION_PRESETS.map((preset) => preset.captionTheme)).size,
-    2,
+    3,
   );
   assert.equal(DEFAULT_CAPTION_PRESETS[0].captionTheme, "kinetic-01");
   assert.equal(DEFAULT_CAPTION_PRESETS[0].name, "Kinetic 01");
+  assert.equal(
+    DEFAULT_CAPTION_PRESETS.find((preset) => preset.captionTheme === "customize-everything")?.lineStyles?.[0].maxWords,
+    2,
+  );
   assert.ok(
     DEFAULT_CAPTION_PRESETS.every((preset) =>
       preset._id.startsWith("caption-theme-"),
@@ -78,6 +83,15 @@ test("ClipCraft caption words adapt to the theme data contract without changing 
     "b",
   );
   assert.equal(selectThemeCaptionData(source, "kinetic-01", 2.0), null);
+});
+
+test("Customize Everything starts each new word pair before the previous hold expires", () => {
+  const source = [chunk("a", 0.1, "first"), chunk("b", 0.5, "second")];
+
+  assert.equal(
+    selectThemeCaptionData(source, "customize-everything", 0.5)?.activeChunk.id,
+    "b",
+  );
 });
 
 test("all remaining themes receive one active caption line", () => {

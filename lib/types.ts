@@ -824,6 +824,7 @@ export type CaptionAnimationStyle =
 export const CAPTION_THEME_NAMES = [
   "kinetic-01",
   "pull-quote",
+  "customize-everything",
 ] as const;
 
 export type CaptionThemeName = (typeof CAPTION_THEME_NAMES)[number];

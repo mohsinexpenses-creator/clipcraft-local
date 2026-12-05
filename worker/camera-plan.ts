@@ -2021,21 +2021,6 @@ export function nearestDetectionInShot(
   return nearest && Math.abs(nearest.t - t) <= tolerance ? toSample(nearest) : null;
 }
 
-/** The track's detection closest to `t`, if one is within `tolerance` seconds. */
-function nearestAnyDetection(track: Track, t: number, tolerance: number): CameraSample | null {
-  let best: Track['points'][number] | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const point of track.points) {
-    const distance = Math.abs(point.t - t);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = point;
-    }
-  }
-  if (!best || bestDistance > tolerance) return null;
-  return toSample(best);
-}
-
 /** A track point as a camera sample, keeping the detected box height when present. */
 function toSample(point: Track['points'][number]): CameraSample {
   return {

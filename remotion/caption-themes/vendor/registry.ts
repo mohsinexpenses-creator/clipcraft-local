@@ -2,6 +2,7 @@ import React from "react";
 import { InternalThemeProps } from "./types";
 import { KaraokeTheme } from "./themes/karaoke";
 import { Kinetic01 } from "./themes/kinetic-01";
+import { CustomizeEverythingTheme } from "./themes/customize-everything";
 
 // Import custom themes
 import { GrapeTheme } from "./themes/grape";
@@ -33,6 +34,7 @@ export const themeRegistry: Record<string, React.FC<InternalThemeProps>> = {
   "staggered-stack": StaggeredStackTheme,
   "focus-dial": FocusDialTheme,
   "vertical-ticker": VerticalTickerTheme,
+  "customize-everything": CustomizeEverythingTheme,
   ...ADDITIONAL_THEME_COMPONENTS,
 } as const;
 

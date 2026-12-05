@@ -847,9 +847,10 @@ function seedDefaults(db: SqliteDatabase): void {
     db.prepare(
       `DELETE FROM overlay_style_presets WHERE id IN (${RETIRED_OVERLAY_STYLE_PRESET_IDS.map(() => "?").join(",")})`,
     ).run(...RETIRED_OVERLAY_STYLE_PRESET_IDS);
+    const shippedCaptionPresetIds = DEFAULT_CAPTION_PRESETS.map((preset) => preset._id);
     db.prepare(
-      "DELETE FROM caption_presets WHERE id LIKE 'caption-theme-%' AND id NOT IN (?, ?)",
-    ).run("caption-theme-kinetic-01", "caption-theme-pull-quote");
+      `DELETE FROM caption_presets WHERE id LIKE 'caption-theme-%' AND id NOT IN (${shippedCaptionPresetIds.map(() => "?").join(",")})`,
+    ).run(...shippedCaptionPresetIds);
 
     let captionDefaultExists = Boolean(
       db

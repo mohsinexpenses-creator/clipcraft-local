@@ -7,12 +7,13 @@ import { DEFAULT_CAPTION_PRESETS } from "../lib/presets";
 import { splitCaptionWordsIntoLines } from "../lib/caption-layout";
 import { CAPTION_THEME_NAMES } from "../lib/types";
 
-test("the built-in caption catalogue only ships Kinetic 01 and Pull Quote", () => {
+test("the built-in caption catalogue ships one preset per caption theme", () => {
   assert.deepEqual(
     DEFAULT_CAPTION_PRESETS.map((preset) => preset._id),
     [
       "caption-theme-kinetic-01",
       "caption-theme-pull-quote",
+      "caption-theme-customize-everything",
     ],
   );
   assert.equal(DEFAULT_CAPTION_PRESETS.length, CAPTION_THEME_NAMES.length);
@@ -65,4 +66,5 @@ test("each theme preset uses the default three-word line capacity unless it has 
 
   assert.equal(firstLineWords("caption-theme-kinetic-01"), 3);
   assert.equal(firstLineWords("caption-theme-pull-quote"), 6);
+  assert.equal(firstLineWords("caption-theme-customize-everything"), 2);
 });

@@ -62,6 +62,19 @@ export const CAPTION_THEME_CATALOG: readonly CaptionThemeDefinition[] = [
     hook: { backgroundColor: 'rgba(13, 17, 18, 0.96)', textColor: '#F7F7F2', borderRadius: 2, animationStyle: 'slide-up' },
     cta: { textColor: '#151A0A', borderRadius: 2, animationStyle: 'slide-up' },
   },
+  {
+    id: 'customize-everything',
+    label: 'Customize Everything',
+    description: 'Two-word captions with a handwritten first word, bold cyan second word, and spring entrance.',
+    captionFontFamily: 'Outfit, sans-serif',
+    captionPrimaryColor: '#FFFFFF',
+    captionAccentColor: '#25C8E1',
+    reservedHeightMultiplier: 3.4,
+    reservedHeightPadding: 44,
+    overlayFontFamily: 'Outfit, sans-serif',
+    hook: { backgroundColor: 'rgba(5, 12, 16, 0.96)', textColor: '#FFFFFF', borderRadius: 6, animationStyle: 'slide-up' },
+    cta: { textColor: '#07151A', borderRadius: 6, animationStyle: 'slide-up' },
+  },
 ];
 
 const CAPTION_THEME_MAP = new Map(CAPTION_THEME_CATALOG.map((theme) => [theme.id, theme]));

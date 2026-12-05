@@ -50,14 +50,29 @@ export function selectThemeCaptionData(
       currentTime <= chunk.end + THEME_CAPTION_HOLD_SECONDS
     );
   });
-  const upcomingIndex = activeIndex < 0
+  let currentChunkIndex = -1;
+  if (theme === 'customize-everything') {
+    for (let index = chunks.length - 1; index >= 0; index -= 1) {
+      const chunk = chunks[index];
+      if (
+        chunk.words.length > 0 &&
+        currentTime >= chunk.start &&
+        currentTime <= chunk.end
+      ) {
+        currentChunkIndex = index;
+        break;
+      }
+    }
+  }
+  const selectedActiveIndex = currentChunkIndex >= 0 ? currentChunkIndex : activeIndex;
+  const upcomingIndex = selectedActiveIndex < 0
     ? chunks.findIndex((chunk) =>
         chunk.words.length > 0 &&
         chunk.start > currentTime &&
         chunk.start - currentTime <= THEME_CAPTION_LOOKAHEAD_SECONDS,
       )
     : -1;
-  const selectedIndex = activeIndex >= 0 ? activeIndex : upcomingIndex;
+  const selectedIndex = selectedActiveIndex >= 0 ? selectedActiveIndex : upcomingIndex;
   if (selectedIndex < 0) return null;
 
   const activeChunk = chunks[selectedIndex];
