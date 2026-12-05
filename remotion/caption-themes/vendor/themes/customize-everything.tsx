@@ -27,12 +27,12 @@ export const CustomizeEverythingTheme: React.FC<InternalThemeProps> = ({
   const secondWord = pair.length === 2 ? pair[1] : pair[0];
   const startFrame = Math.round(pair[0].start * fps);
   const relativeFrame = frame - startFrame;
-  const entranceDurationFrames = Math.max(1, Math.round(fps * 0.3));
+  const entranceDurationFrames = Math.max(1, Math.round(fps * 0.27));
   const progress = interpolate(relativeFrame, [0, entranceDurationFrames], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const entrance = Easing.out(Easing.cubic)(progress);
+  const entrance = Easing.inOut(Easing.cubic)(progress);
   const opacity = entrance;
 
   const scaleFactor = width / 1080;
@@ -42,7 +42,7 @@ export const CustomizeEverythingTheme: React.FC<InternalThemeProps> = ({
     baseSize * scaleFactor,
     (width * 0.86) / Math.max(1, longestWord * 0.72),
   );
-  const firstWordTravel = fittedSize * 0.58;
+  const firstWordTravel = fittedSize * 0.72;
   const secondWordTravel = fittedSize * 0.14;
 
   return (

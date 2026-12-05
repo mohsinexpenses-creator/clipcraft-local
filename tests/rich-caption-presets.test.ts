@@ -4,17 +4,14 @@ import path from "node:path";
 import test from "node:test";
 import { resolveCaptionFontFile } from "../lib/caption-fonts";
 import { DEFAULT_CAPTION_PRESETS } from "../lib/presets";
+import { CAPTION_THEME_CATALOG } from "../lib/caption-theme-styles";
 import { splitCaptionWordsIntoLines } from "../lib/caption-layout";
 import { CAPTION_THEME_NAMES } from "../lib/types";
 
 test("the built-in caption catalogue ships one preset per caption theme", () => {
   assert.deepEqual(
     DEFAULT_CAPTION_PRESETS.map((preset) => preset._id),
-    [
-      "caption-theme-kinetic-01",
-      "caption-theme-pull-quote",
-      "caption-theme-customize-everything",
-    ],
+    CAPTION_THEME_NAMES.map((theme) => `caption-theme-${theme}`),
   );
   assert.equal(DEFAULT_CAPTION_PRESETS.length, CAPTION_THEME_NAMES.length);
   assert.equal(
@@ -52,7 +49,7 @@ test("every font used by every preset line is a bundled font whose file exists i
   }
 });
 
-test("each theme preset uses the default three-word line capacity unless it has a specific override", () => {
+test("each theme preset uses its catalog word capacity", () => {
   const words = Array.from({ length: 12 }, (_, i) => ({
     word: `w${i}`,
     start: i,
@@ -67,4 +64,11 @@ test("each theme preset uses the default three-word line capacity unless it has 
   assert.equal(firstLineWords("caption-theme-kinetic-01"), 3);
   assert.equal(firstLineWords("caption-theme-pull-quote"), 6);
   assert.equal(firstLineWords("caption-theme-customize-everything"), 2);
+  for (const theme of CAPTION_THEME_CATALOG) {
+    assert.equal(
+      firstLineWords(`caption-theme-${theme.id}`),
+      theme.maxWords,
+      `${theme.id} uses its catalog word capacity`,
+    );
+  }
 });

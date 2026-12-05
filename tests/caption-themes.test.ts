@@ -30,19 +30,19 @@ test("shipped Remotion themes are selectable caption themes", () => {
     CAPTION_THEME_NAMES,
   );
   assert.ok(CAPTION_THEME_NAMES.every((theme) => theme in themeRegistry));
-  assert.equal(CAPTION_THEME_CATALOG.length, 3);
+  assert.equal(CAPTION_THEME_CATALOG.length, CAPTION_THEME_NAMES.length);
   assert.ok(isCaptionThemeName("kinetic-01"));
   assert.ok(isCaptionThemeName("customize-everything"));
   assert.ok(!isCaptionThemeName("unknown-theme"));
 
   assert.equal(
     DEFAULT_CAPTION_PRESETS.length,
-    3,
+    CAPTION_THEME_NAMES.length,
     "each selectable caption theme is shipped",
   );
   assert.equal(
     DEFAULT_CAPTION_PRESETS.filter((preset) => preset.captionTheme).length,
-    3,
+    CAPTION_THEME_NAMES.length,
     "each selectable theme has one caption preset",
   );
   assert.deepEqual(
@@ -51,7 +51,7 @@ test("shipped Remotion themes are selectable caption themes", () => {
   );
   assert.equal(
     new Set(DEFAULT_CAPTION_PRESETS.map((preset) => preset.captionTheme)).size,
-    3,
+    CAPTION_THEME_NAMES.length,
   );
   assert.equal(DEFAULT_CAPTION_PRESETS[0].captionTheme, "kinetic-01");
   assert.equal(DEFAULT_CAPTION_PRESETS[0].name, "Kinetic 01");
@@ -85,13 +85,18 @@ test("ClipCraft caption words adapt to the theme data contract without changing 
   assert.equal(selectThemeCaptionData(source, "kinetic-01", 2.0), null);
 });
 
-test("Customize Everything starts each new word pair before the previous hold expires", () => {
+test("new reference styles start each word pair before the previous hold expires", () => {
   const source = [chunk("a", 0.1, "first"), chunk("b", 0.5, "second")];
 
-  assert.equal(
-    selectThemeCaptionData(source, "customize-everything", 0.5)?.activeChunk.id,
-    "b",
-  );
+  for (const theme of CAPTION_THEME_NAMES.filter(
+    (name) => name !== "kinetic-01" && name !== "pull-quote",
+  )) {
+    assert.equal(
+      selectThemeCaptionData(source, theme, 0.5)?.activeChunk.id,
+      "b",
+      `${theme} selects the pair that has just started`,
+    );
+  }
 });
 
 test("all remaining themes receive one active caption line", () => {

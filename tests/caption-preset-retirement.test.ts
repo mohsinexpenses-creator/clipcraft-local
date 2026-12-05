@@ -50,11 +50,7 @@ test("startup retires old shipped themes and preserves custom rows", (t) => {
   );
   assert.deepEqual(
     ids.filter((id) => id.startsWith("caption-theme-")).sort(),
-    [
-      "caption-theme-customize-everything",
-      "caption-theme-kinetic-01",
-      "caption-theme-pull-quote",
-    ],
+    DEFAULT_CAPTION_PRESETS.map((preset) => preset._id).sort(),
     "only current built-in caption theme rows remain",
   );
   assert.ok(

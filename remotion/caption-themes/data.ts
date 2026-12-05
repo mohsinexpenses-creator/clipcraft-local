@@ -51,7 +51,7 @@ export function selectThemeCaptionData(
     );
   });
   let currentChunkIndex = -1;
-  if (theme === 'customize-everything') {
+  if (theme !== 'kinetic-01' && theme !== 'pull-quote') {
     for (let index = chunks.length - 1; index >= 0; index -= 1) {
       const chunk = chunks[index];
       if (

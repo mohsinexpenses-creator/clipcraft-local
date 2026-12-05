@@ -13,6 +13,9 @@ export interface CaptionThemeDefinition {
   captionFontFamily: string;
   captionPrimaryColor: string;
   captionAccentColor: string;
+  /** Total transcript words grouped into each animated theme layout. */
+  maxWords: number;
+  defaultFontSize: number;
   /** Conservative vertical reserve for the theme's centered layout. */
   reservedHeightMultiplier: number;
   reservedHeightPadding: number;
@@ -43,6 +46,8 @@ export const CAPTION_THEME_CATALOG: readonly CaptionThemeDefinition[] = [
     captionFontFamily: 'Montserrat, sans-serif',
     captionPrimaryColor: '#FFFFFF',
     captionAccentColor: '#FFD700',
+    maxWords: 3,
+    defaultFontSize: 64,
     reservedHeightMultiplier: 3.8,
     reservedHeightPadding: 40,
     overlayFontFamily: 'Montserrat, sans-serif',
@@ -56,6 +61,8 @@ export const CAPTION_THEME_CATALOG: readonly CaptionThemeDefinition[] = [
     captionFontFamily: 'Outfit, sans-serif',
     captionPrimaryColor: '#F7F7F2',
     captionAccentColor: '#D8FF68',
+    maxWords: 6,
+    defaultFontSize: 64,
     reservedHeightMultiplier: 3.1,
     reservedHeightPadding: 56,
     overlayFontFamily: 'Outfit, sans-serif',
@@ -65,17 +72,75 @@ export const CAPTION_THEME_CATALOG: readonly CaptionThemeDefinition[] = [
   {
     id: 'customize-everything',
     label: 'Customize Everything',
-    description: 'Two-word captions with a handwritten first word, bold cyan second word, and spring entrance.',
+    description: 'Two-word captions with a handwritten white rise and bold cyan drop that ease into an overlap.',
     captionFontFamily: 'Outfit, sans-serif',
     captionPrimaryColor: '#FFFFFF',
     captionAccentColor: '#25C8E1',
+    maxWords: 2,
+    defaultFontSize: 96,
     reservedHeightMultiplier: 3.4,
     reservedHeightPadding: 44,
     overlayFontFamily: 'Outfit, sans-serif',
     hook: { backgroundColor: 'rgba(5, 12, 16, 0.96)', textColor: '#FFFFFF', borderRadius: 6, animationStyle: 'slide-up' },
     cta: { textColor: '#07151A', borderRadius: 6, animationStyle: 'slide-up' },
   },
+  ...[
+    referenceTheme('style-02-clean-style', 'Clean Style', 'Peach bold lettering paired with a white handwritten script word.', 'Outfit, sans-serif', '#F3B49F', '#FFFFFF', 2, 88),
+    referenceTheme('style-03-ready-to-post', 'Ready to Post', 'Small white lead-in above a loose red script line.', 'Outfit, sans-serif', '#FFFFFF', '#F13A45', 5, 72),
+    referenceTheme('style-04-cinematic-reel', 'Cinematic Reel', 'Lime and white editorial title over a large italic serif word.', 'Montserrat, sans-serif', '#FFFFFF', '#D8EF35', 3, 82),
+    referenceTheme('style-05-minimalist-animations', 'Minimalist Animations', 'Restrained white serif paired with a bright cyan sans line.', 'DM Serif Display, serif', '#FFFFFF', '#21D4E5', 3, 74),
+    referenceTheme('style-06-captions-starter-pack', 'Captions Starter Pack', 'Clean white heading with a blue handwritten emphasis line.', 'Outfit, sans-serif', '#FFFFFF', '#3598E8', 3, 72),
+    referenceTheme('style-07-start-creating', 'Start Creating', 'Compact white words layered over expressive green script.', 'Outfit, sans-serif', '#FFFFFF', '#31E46B', 3, 76),
+    referenceTheme('style-08-faster-presets', 'Faster Presets', 'Three-tier caption with a vivid red condensed focal word.', 'Outfit, sans-serif', '#FFFFFF', '#F14B61', 6, 62),
+    referenceTheme('style-09-glow-effect', 'Glow Effect', 'Red neon focal word with a soft illuminated edge.', 'Montserrat, sans-serif', '#FFFFFF', '#F22932', 3, 86),
+    referenceTheme('style-10-clean-text', 'Clean Text', 'Tall gold display type framed by small white supporting words.', 'Bebas Neue, sans-serif', '#FFFFFF', '#F6B63F', 5, 72),
+    referenceTheme('style-11-clean-text-animations', 'Clean Text Animations', 'Condensed white capitals with yellow handwritten lettering.', 'Bebas Neue, sans-serif', '#FFFFFF', '#F0E228', 3, 78),
+    referenceTheme('style-12-money-highlight', 'Money Highlight', 'Bright green italic focal word with a deep outlined echo.', 'Montserrat, sans-serif', '#FFFFFF', '#37F02D', 4, 80),
+    referenceTheme('style-13-smooth-captions', 'Smooth Captions', 'White italic lead line paired with heavy lime lettering.', 'Montserrat, sans-serif', '#FFFFFF', '#C5EB24', 3, 74),
+    referenceTheme('style-14-comment-plugs', 'Comment Plugs', 'Soft white heading with a cyan italic quote and glow.', 'Outfit, sans-serif', '#FFFFFF', '#41DCEB', 2, 80),
+    referenceTheme('style-15-video-editing', 'Video Editing', 'White sans heading above a blue script payoff.', 'Outfit, sans-serif', '#FFFFFF', '#42A9F2', 4, 76),
+    referenceTheme('style-16-editing-style', 'Editing Style', 'A large purple display word with quiet white supporting text.', 'Archivo Black, sans-serif', '#FFFFFF', '#9A55F5', 5, 72),
+    referenceTheme('style-17-hook-anyone', 'Hook Anyone', 'Red condensed headline above three spaced white words.', 'Bangers, sans-serif', '#FFFFFF', '#E23D2D', 5, 78),
+    referenceTheme('style-18-super-smooth', 'Super Smooth', 'Heavy white word overlapped with cyan italic serif lettering.', 'Outfit, sans-serif', '#FFFFFF', '#3DD5E5', 2, 88),
+    referenceTheme('style-19-drag-drop-presets', 'Drag and Drop Presets', 'White bookend words around an orange handwritten phrase.', 'Poppins, sans-serif', '#FFFFFF', '#ECA03D', 5, 72),
+  ],
 ];
+
+function referenceTheme(
+  id: CaptionThemeName,
+  label: string,
+  description: string,
+  captionFontFamily: string,
+  captionPrimaryColor: string,
+  captionAccentColor: string,
+  maxWords: number,
+  defaultFontSize: number,
+): CaptionThemeDefinition {
+  return {
+    id,
+    label,
+    description,
+    captionFontFamily,
+    captionPrimaryColor,
+    captionAccentColor,
+    maxWords,
+    defaultFontSize,
+    reservedHeightMultiplier: 3.4,
+    reservedHeightPadding: 44,
+    overlayFontFamily: captionFontFamily,
+    hook: {
+      backgroundColor: 'rgba(8, 10, 14, 0.96)',
+      textColor: captionPrimaryColor,
+      borderRadius: 6,
+      animationStyle: 'slide-up',
+    },
+    cta: {
+      textColor: '#111111',
+      borderRadius: 6,
+      animationStyle: 'slide-up',
+    },
+  };
+}
 
 const CAPTION_THEME_MAP = new Map(CAPTION_THEME_CATALOG.map((theme) => [theme.id, theme]));
 
