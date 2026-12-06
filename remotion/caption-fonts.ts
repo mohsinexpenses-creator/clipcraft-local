@@ -13,6 +13,7 @@ const THEME_FONT_FILES = [
   { family: 'Outfit', file: 'Outfit-Variable.ttf', weight: '100 900' },
   { family: 'Montserrat', file: 'Montserrat-Variable.ttf', weight: '100 900' },
   { family: 'Dancing Script', file: 'DancingScript-Variable.ttf', weight: '100 900' },
+  { family: 'Lobster', file: 'Lobster-Regular.ttf', weight: '400' },
   { family: 'Rajdhani', file: 'Rajdhani-Bold.ttf', weight: '700' },
   { family: 'Bangers', file: 'Bangers-Regular.ttf', weight: '400' },
 ];

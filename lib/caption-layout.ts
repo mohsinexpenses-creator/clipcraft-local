@@ -5,6 +5,7 @@ import type {
   CaptionPreset,
   WordTimestamp,
 } from './types';
+import { getCaptionThemeDefinition } from './caption-theme-styles';
 
 /** Shared visibility padding used by classic and themed caption renderers. */
 export const CAPTION_HOLD_AFTER_SECONDS = 0.35;
@@ -78,6 +79,11 @@ export function resolveCaptionLineStyle(
  * chunks; rich presets size the chunk to the configured line capacities.
  */
 export function getCaptionChunkWordLimit(preset: CaptionPreset): number {
+  const themeWordLimit = preset.captionTheme
+    ? getCaptionThemeDefinition(preset.captionTheme)?.maxWords
+    : undefined;
+  if (themeWordLimit !== undefined) return themeWordLimit;
+
   if (!preset.lineStyles?.length) return 4;
   const total = preset.lineStyles.reduce((sum, style) => sum + lineWordLimit(style), 0);
   return Math.round(clamp(total, 1, 48));

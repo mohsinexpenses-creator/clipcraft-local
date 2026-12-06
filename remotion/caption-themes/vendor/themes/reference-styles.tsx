@@ -1,5 +1,5 @@
 import React from "react";
-import { Easing, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { InternalThemeProps, WordTiming } from "../types";
 
 export type ReferenceThemeId =
@@ -31,14 +31,21 @@ interface ReferenceRowStyle {
   size: number;
   color: TextColor;
   uppercase?: boolean;
+  capitalize?: boolean;
   italic?: boolean;
   letterSpacing?: number;
+  wordGap?: number;
   lineHeight?: number;
   motion?: MotionDirection;
   travel?: number;
   offsetX?: number;
   delaySeconds?: number;
   wordStaggerFrames?: number;
+  bounceIn?: boolean;
+  bounceDirection?: "up" | "down";
+  stretchIn?: boolean;
+  blurIn?: number;
+  characterDirection?: "left" | "right";
   revealCharactersFromFirst?: boolean;
   characterStaggerFrames?: number;
   wordColors?: TextColor[];
@@ -53,6 +60,8 @@ interface ReferenceThemeStyle {
   overlap: number;
   durationSeconds: number;
   gap: number;
+  alignment?: "left" | "center" | "right";
+  lastRowOnTop?: boolean;
   quoteLastRow?: boolean;
   accentDot?: boolean;
 }
@@ -66,39 +75,39 @@ const REFERENCE_THEME_STYLES: Record<ReferenceThemeId, ReferenceThemeStyle> = {
     ],
   },
   "style-03-ready-to-post": {
-    rowWordCounts: [3, 2], overlap: 0.04, durationSeconds: 0.32, gap: 0.02,
+    rowWordCounts: [4, 3], overlap: 0.04, durationSeconds: 0.44, gap: 0.02,
     rows: [
-      { fontFamily: "Outfit, sans-serif", fontWeight: 700, size: 0.48, color: "primary", motion: "down", travel: 0.15 },
-      { fontFamily: "Dancing Script, cursive", fontWeight: 700, size: 0.92, color: "accent", italic: true, motion: "up", travel: 0.28, wordStaggerFrames: 1 },
+      { fontFamily: "Outfit, sans-serif", fontWeight: 700, size: 0.62, color: "primary", motion: "none", travel: 0.82, wordStaggerFrames: 2, bounceIn: true, wordGap: 0.15 },
+      { fontFamily: "Dancing Script, cursive", fontWeight: 700, size: 0.98, color: "accent", italic: true, motion: "none", delaySeconds: 0.04, wordStaggerFrames: 4, stretchIn: true, wordGap: 0.15 },
     ],
   },
   "style-04-cinematic-reel": {
     rowWordCounts: [2, 1], overlap: 0.24, durationSeconds: 0.3, gap: 0,
     rows: [
-      { fontFamily: "Montserrat, sans-serif", fontWeight: 800, size: 0.62, color: "primary", uppercase: false, motion: "left", travel: 0.1, wordColors: ["accent", "primary"] },
-      { fontFamily: "DM Serif Display, serif", fontWeight: 400, size: 1.28, color: "primary", italic: true, motion: "up", travel: 0.18 },
+      { fontFamily: "Outfit, sans-serif", fontWeight: 700, size: 0.62, color: "primary", capitalize: true, motion: "none", travel: 0.82, wordStaggerFrames: 2, bounceIn: true, wordColors: ["accent", "primary"] },
+      { fontFamily: "DM Serif Display, serif", fontWeight: 400, size: 1.28, color: "primary", capitalize: true, italic: true, motion: "none", delaySeconds: 0.04, stretchIn: true },
     ],
     accentDot: true,
   },
   "style-05-minimalist-animations": {
-    rowWordCounts: [1, 2], overlap: 0.12, durationSeconds: 0.3, gap: 0,
+    rowWordCounts: [1, 1], overlap: 0.2, durationSeconds: 0.34, gap: 0,
     rows: [
-      { fontFamily: "DM Serif Display, serif", fontWeight: 400, size: 0.78, color: "primary", motion: "down", travel: 0.14 },
-      { fontFamily: "Outfit, sans-serif", fontWeight: 800, size: 0.82, color: "accent", motion: "up", travel: 0.18 },
+      { fontFamily: "DM Serif Display, serif", fontWeight: 400, size: 0.78, color: "primary", capitalize: true, motion: "none", travel: 0.42, bounceIn: true, bounceDirection: "up" },
+      { fontFamily: "Outfit, sans-serif", fontWeight: 700, size: 0.82, color: "accent", capitalize: true, motion: "none", travel: 0.42, delaySeconds: 0.04, bounceIn: true, bounceDirection: "up" },
     ],
   },
   "style-06-captions-starter-pack": {
-    rowWordCounts: [1, 2], overlap: 0.04, durationSeconds: 0.36, gap: 0.02,
+    rowWordCounts: [1, 2], overlap: 0.18, durationSeconds: 0.38, gap: 0,
     rows: [
-      { fontFamily: "Outfit, sans-serif", fontWeight: 500, size: 0.62, color: "primary", motion: "down", travel: 0.1 },
-      { fontFamily: "Dancing Script, cursive", fontWeight: 700, size: 0.82, color: "accent", italic: true, motion: "up", travel: 0.22 },
+      { fontFamily: "Outfit, sans-serif", fontWeight: 500, size: 0.62, color: "primary", capitalize: true, motion: "up", travel: 0.18, blurIn: 10 },
+      { fontFamily: "Lobster, cursive", fontWeight: 700, size: 0.82, color: "accent", capitalize: true, motion: "up", travel: 0.18, delaySeconds: 0.04, blurIn: 10, wordGap: 0.12 },
     ],
   },
   "style-07-start-creating": {
-    rowWordCounts: [2, 1], overlap: 0.15, durationSeconds: 0.32, gap: 0,
+    rowWordCounts: [2, 1], overlap: 0.4, durationSeconds: 0.36, gap: 0, alignment: "left", lastRowOnTop: true,
     rows: [
-      { fontFamily: "Outfit, sans-serif", fontWeight: 700, size: 0.52, color: "primary", motion: "down", travel: 0.13, delaySeconds: 0.05 },
-      { fontFamily: "Dancing Script, cursive", fontWeight: 700, size: 1.12, color: "accent", italic: true, motion: "up", travel: 0.18 },
+      { fontFamily: "Outfit, sans-serif", fontWeight: 800, size: 0.52, color: "primary", uppercase: true, motion: "none", wordStaggerFrames: 2, revealCharactersFromFirst: true, characterStaggerFrames: 1, characterDirection: "right", wordGap: 0.35 },
+      { fontFamily: "Lobster, cursive", fontWeight: 700, size: 1.12, color: "accent", capitalize: true, motion: "none", delaySeconds: 0.05, revealCharactersFromFirst: true, characterStaggerFrames: 1, characterDirection: "left" },
     ],
   },
   "style-08-faster-presets": {
@@ -226,6 +235,12 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
   if (!line) return null;
 
   const style = REFERENCE_THEME_STYLES[variant];
+  const alignment = style.alignment ?? "center";
+  const flexAlignment = alignment === "left"
+    ? "flex-start"
+    : alignment === "right"
+      ? "flex-end"
+      : "center";
   const rowWords = partitionWords(line.words, style.rowWordCounts);
   const baseSize = (typeof fontSize === "number" ? fontSize : 64) * (width / 1080);
   const phraseStartFrame = Math.round(line.words[0].start * fps);
@@ -235,10 +250,10 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
       style={{
         display: "flex",
         flexDirection: "column",
-        alignItems: "center",
+        alignItems: flexAlignment,
         justifyContent: "center",
         maxWidth: "94%",
-        textAlign: "center",
+        textAlign: alignment,
       }}
     >
       {rowWords.map((words, rowIndex) => {
@@ -277,14 +292,17 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
             style={{
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
+              justifyContent: flexAlignment,
               flexWrap: "nowrap",
               whiteSpace: "nowrap",
-              columnGap: `${Math.max(2, fittedSize * 0.035)}px`,
+              columnGap: `${Math.max(2, fittedSize * (rowStyle.wordGap ?? 0.035))}px`,
               marginTop: rowIndex === 0 ? 0 : -baseSize * style.overlap,
               opacity: rowOpacity,
               translate,
-              zIndex: style.rows.length - rowIndex,
+              filter: rowStyle.blurIn
+                ? `blur(${(rowStyle.blurIn * (1 - rowOpacity)).toFixed(2)}px)`
+                : undefined,
+              zIndex: style.lastRowOnTop ? rowIndex + 1 : style.rows.length - rowIndex,
               position: "relative",
             }}
           >
@@ -306,15 +324,33 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
               const wordDelayFrames = rowStyle.wordStaggerFrames
                 ? rowStyle.wordStaggerFrames * wordIndex
                 : 0;
-              const wordOpacity = interpolate(
-                frame,
-                [rowStartFrame + wordDelayFrames, rowStartFrame + wordDelayFrames + durationFrames],
-                [0, 1],
-                { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) },
-              );
+              const wordStartFrame = rowStartFrame + wordDelayFrames;
+              const wordFrame = frame - wordStartFrame;
+              const wordProgress = rowStyle.bounceIn || rowStyle.stretchIn
+                ? wordFrame < 0
+                  ? 0
+                  : spring({
+                      frame: wordFrame,
+                      fps,
+                      config: rowStyle.bounceIn
+                        ? { damping: 8, stiffness: 190, mass: 0.55 }
+                        : { damping: 14, stiffness: 180, mass: 0.65 },
+                    })
+                : interpolate(
+                    frame,
+                    [wordStartFrame, wordStartFrame + durationFrames],
+                    [0, 1],
+                    { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) },
+                  );
+              const wordOpacity = Math.min(1, Math.max(0, wordProgress));
               const colorRole = rowStyle.wordColors?.[wordIndex] ?? rowStyle.color;
+              const displayText = rowStyle.uppercase
+                ? word.text.toUpperCase()
+                : rowStyle.capitalize
+                  ? word.text.replace(/^./u, (character) => character.toUpperCase())
+                  : word.text;
               const characters = rowStyle.revealCharactersFromFirst
-                ? Array.from(word.text)
+                ? Array.from(displayText)
                 : null;
               return (
                 <span
@@ -325,13 +361,19 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                     fontSize: fittedSize,
                     fontWeight: rowStyle.fontWeight,
                     fontStyle: rowStyle.italic ? "italic" : "normal",
-                    textTransform: rowStyle.uppercase ? "uppercase" : "none",
+                    textTransform: "none",
                     letterSpacing: `${(rowStyle.letterSpacing ?? 0) * fittedSize}px`,
                     lineHeight: rowStyle.lineHeight ?? 0.98,
                     textShadow,
                     WebkitTextStroke: rowStyle.stroke,
                     opacity: rowOpacity > 0 ? wordOpacity / Math.max(rowOpacity, 0.001) : 0,
                     whiteSpace: "pre",
+                    display: rowStyle.bounceIn || rowStyle.stretchIn ? "inline-block" : undefined,
+                    transformOrigin: rowStyle.stretchIn ? "left center" : undefined,
+                    scale: rowStyle.stretchIn ? `${Math.max(0.02, wordProgress)} 1` : undefined,
+                    translate: rowStyle.bounceIn
+                      ? `0px ${((rowStyle.bounceDirection === "up" ? 1 : -1) * travel * (1 - wordProgress)).toFixed(2)}px`
+                      : undefined,
                   }}
                 >
                   {characters
@@ -349,6 +391,7 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                             easing: Easing.out(Easing.cubic),
                           },
                         );
+                        const characterDirection = rowStyle.characterDirection === "right" ? 1 : -1;
                         const characterTravel = fittedSize * 0.58 * characterIndex;
                         return (
                           <span
@@ -358,14 +401,14 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                               opacity: rowOpacity > 0
                                 ? characterProgress / Math.max(rowOpacity, 0.001)
                                 : 0,
-                              translate: `${(-characterTravel * (1 - characterProgress)).toFixed(2)}px 0px`,
+                              translate: `${(characterDirection * characterTravel * (1 - characterProgress)).toFixed(2)}px 0px`,
                             }}
                           >
                             {character}
                           </span>
                         );
                       })
-                    : word.text}
+                    : displayText}
                 </span>
               );
             })}

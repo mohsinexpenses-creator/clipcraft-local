@@ -5,6 +5,7 @@ import {
   isCaptionThemeName,
   resolveCaptionThemeOverlayStyle,
 } from "../lib/caption-theme-styles";
+import { getCaptionChunkWordLimit } from "../lib/caption-layout";
 import { captionReservedBand } from "../lib/overlay-stack";
 import {
   DEFAULT_CAPTION_PRESETS,
@@ -64,6 +65,63 @@ test("shipped Remotion themes are selectable caption themes", () => {
       preset._id.startsWith("caption-theme-"),
     ),
   );
+});
+
+test("Ready to Post keeps the reference seven-word split for older saved presets", () => {
+  const preset = DEFAULT_CAPTION_PRESETS.find(
+    (candidate) => candidate.captionTheme === "style-03-ready-to-post",
+  )!;
+  const olderSavedPreset = {
+    ...preset,
+    lineStyles: preset.lineStyles?.map((style) => ({ ...style, maxWords: 5 })),
+  };
+
+  assert.equal(
+    CAPTION_THEME_CATALOG.find((theme) => theme.id === "style-03-ready-to-post")?.maxWords,
+    7,
+  );
+  assert.equal(
+    CAPTION_THEME_CATALOG.find((theme) => theme.id === "style-03-ready-to-post")?.defaultFontSize,
+    84,
+  );
+  assert.equal(getCaptionChunkWordLimit(olderSavedPreset), 7);
+});
+
+test("Minimalist Animations groups exactly two words into its sans-serif and serif pair", () => {
+  const preset = DEFAULT_CAPTION_PRESETS.find(
+    (candidate) => candidate.captionTheme === "style-05-minimalist-animations",
+  )!;
+
+  assert.equal(
+    CAPTION_THEME_CATALOG.find((theme) => theme.id === "style-05-minimalist-animations")?.maxWords,
+    2,
+  );
+  assert.equal(getCaptionChunkWordLimit(preset), 2);
+});
+
+test("Captions Starter Pack groups three words into its white and blue caption layout", () => {
+  const preset = DEFAULT_CAPTION_PRESETS.find(
+    (candidate) => candidate.captionTheme === "style-06-captions-starter-pack",
+  )!;
+
+  assert.equal(
+    CAPTION_THEME_CATALOG.find((theme) => theme.id === "style-06-captions-starter-pack")?.maxWords,
+    3,
+  );
+  assert.equal(getCaptionChunkWordLimit(preset), 3);
+});
+
+test("Start Creating uses a three-word group and the reference green accent", () => {
+  const preset = DEFAULT_CAPTION_PRESETS.find(
+    (candidate) => candidate.captionTheme === "style-07-start-creating",
+  )!;
+  const theme = CAPTION_THEME_CATALOG.find(
+    (candidate) => candidate.id === "style-07-start-creating",
+  )!;
+
+  assert.equal(theme.maxWords, 3);
+  assert.equal(theme.captionAccentColor, "#45F97C");
+  assert.equal(getCaptionChunkWordLimit(preset), 3);
 });
 
 test("ClipCraft caption words adapt to the theme data contract without changing masked text or timing", () => {
