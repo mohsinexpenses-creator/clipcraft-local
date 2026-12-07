@@ -7,15 +7,18 @@ interface FontFaceSource {
   family: string;
   source: string;
   weight: string;
+  style?: string;
 }
 
 const THEME_FONT_FILES = [
   { family: 'Outfit', file: 'Outfit-Variable.ttf', weight: '100 900' },
   { family: 'Montserrat', file: 'Montserrat-Variable.ttf', weight: '100 900' },
+  { family: 'Montserrat', file: 'Montserrat-Italic-Variable.ttf', weight: '100 900', style: 'italic' },
   { family: 'Dancing Script', file: 'DancingScript-Variable.ttf', weight: '100 900' },
   { family: 'Lobster', file: 'Lobster-Regular.ttf', weight: '400' },
   { family: 'Rajdhani', file: 'Rajdhani-Bold.ttf', weight: '700' },
   { family: 'Bangers', file: 'Bangers-Regular.ttf', weight: '400' },
+  { family: 'Kalam', file: 'Kalam-Bold.ttf', weight: '700' },
 ];
 
 const BUNDLED_FONTS: FontFaceSource[] = [
@@ -34,7 +37,7 @@ const BUNDLED_FONTS: FontFaceSource[] = [
 const fontLoads = new Map<string, Promise<void>>();
 
 function fontKey(font: FontFaceSource): string {
-  return `${font.family}\u0000${font.weight}\u0000${font.source}`;
+  return `${font.family}\u0000${font.weight}\u0000${font.style ?? "normal"}\u0000${font.source}`;
 }
 
 /** Load one face once even when captions and overlays ask for it in the same frame. */
@@ -43,7 +46,10 @@ function loadFont(font: FontFaceSource): Promise<void> {
   const cached = fontLoads.get(key);
   if (cached) return cached;
   const pending = (async () => {
-    const face = new FontFace(font.family, `url(${font.source})`, { weight: font.weight });
+    const face = new FontFace(font.family, `url(${font.source})`, {
+      weight: font.weight,
+      style: font.style ?? "normal",
+    });
     await face.load();
     document.fonts.add(face);
   })();
