@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, Img, OffthreadVideo, useCurrentFrame, useVideoConfig } from 'remotion';
-import { CaptionPreset, OverlayStylePreset, RemotionCustomFontFace, WordTimestamp } from '../lib/types';
+import { CaptionPreset, OverlayStylePreset, WordTimestamp } from '../lib/types';
 import { AnimatedWord, CaptionChunk } from './AnimatedWord';
 import { getCaptionChunkWordLimit } from '../lib/caption-layout';
 import {
@@ -14,7 +14,6 @@ import { resolveCaptionThemeOverlayStyle } from '../lib/caption-theme-styles';
 import { CaptionThemeOverlay } from './caption-themes/CaptionThemeOverlay';
 import { CTAOverlay } from './CTAOverlay';
 import { HookOverlay } from './HookOverlay';
-import { useCustomFonts } from './caption-fonts';
 
 export interface CaptionCompositionProps {
   /**
@@ -55,8 +54,6 @@ export interface CaptionCompositionProps {
   hookStyle?: OverlayStylePreset;
   /** Visual style of the end-of-clip CTA overlay (style preset). */
   ctaStyle?: OverlayStylePreset;
-  /** Registered custom faces for this isolated preview/render. */
-  customFonts?: RemotionCustomFontFace[];
   /** Preview-only background selector; omitted for real compositions and exports. */
   previewBackground?: 'default' | 'light-person' | 'dark-person';
   /** Preview-only TikTok UI overlay. */
@@ -142,13 +139,11 @@ export const CaptionComposition: React.FC<CaptionCompositionProps> = ({
   preset,
   hookStyle,
   ctaStyle,
-  customFonts,
   previewBackground = 'default',
   showTikTokOverlay = false,
   // captionLiftScale is accepted for compatibility but unused: the cards are
   // stacked ABOVE the captions now, so captions never move out of their way.
 }) => {
-  useCustomFonts(customFonts);
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const totalDurationInSeconds = durationInFrames / fps;

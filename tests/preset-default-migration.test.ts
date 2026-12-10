@@ -61,7 +61,6 @@ test('schema v2 keeps user presets and migrates duplicate legacy defaults to one
       INSERT INTO caption_presets (id, name, is_default, created_at, updated_at, config_json)
       VALUES (?, ?, ?, ?, ?, ?)
     `).run('user-caption', 'User caption', 1, '2024-01-01', '2026-01-01', captionConfig);
-
     const addOverlay = legacy.prepare(`
       INSERT INTO overlay_style_presets (id, kind, name, is_default, created_at, updated_at, config_json)
       VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -77,7 +76,7 @@ test('schema v2 keeps user presets and migrates duplicate legacy defaults to one
     // Every pending migration runs on open, including the additive v3 pipeline column,
     // the v4 settings table, v5 paths-section rebuild and v11 legacy Chrome-budget
     // migration - all of which must tolerate this fixture having no `videos` table.
-    assert.equal(version.version, 12);
+    assert.equal(version.version, 13);
     assert.equal((await getDefaultCaptionPreset(migrated))?._id, 'user-caption');
     assert.equal((await getDefaultOverlayStylePreset('hook', migrated))?._id, 'user-hook');
     assert.equal((await getDefaultOverlayStylePreset('cta', migrated))?._id, 'user-cta');

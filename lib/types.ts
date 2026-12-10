@@ -462,8 +462,6 @@ export interface PathSettings {
   clipsDir: string;
   /** Where transient FFmpeg, ASD, and Remotion frame directories are written. */
   tempDir: string;
-  /** Where uploaded custom font files are stored. Empty uses ./custom-fonts. */
-  fontDir: string;
   /** Absolute path to the ffmpeg executable. */
   ffmpegPath: string;
 }
@@ -472,7 +470,6 @@ export const DEFAULT_PATH_SETTINGS: PathSettings = {
   uploadDir: "",
   clipsDir: "",
   tempDir: "",
-  fontDir: "",
   ffmpegPath: "",
 };
 
@@ -493,7 +490,6 @@ export interface ResolvedPaths {
   uploadDir: string;
   clipsDir: string;
   tempDir: string;
-  fontDir: string;
   ffmpegPath: string;
   ffprobePath: string;
 }
@@ -778,32 +774,6 @@ export interface OverlayStylePreset {
   isDefault?: boolean;
   createdAt?: string;
   updatedAt?: string;
-}
-
-export type CustomFontFormat = "ttf" | "otf" | "woff" | "woff2";
-
-/** A locally uploaded font registry entry. Font bytes never leave the local app. */
-export interface CustomFont {
-  id: string;
-  /** CSS family name chosen during upload (not an arbitrary CSS declaration). */
-  family: string;
-  weight: CaptionFontWeight;
-  originalName: string;
-  storageName: string;
-  /** Absolute folder captured at upload time, so later folder changes do not orphan it. */
-  directory: string;
-  format: CustomFontFormat;
-  mimeType: string;
-  byteSize: number;
-  createdAt: string;
-}
-
-/** Browser-safe source passed into the preview/Remotion composition. */
-export interface RemotionCustomFontFace {
-  family: string;
-  weight: number;
-  source: string;
-  format?: CustomFontFormat;
 }
 
 export interface FilterPreset {

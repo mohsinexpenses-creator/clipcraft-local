@@ -11,7 +11,6 @@ import {
   fitCaptionFontSize,
   splitCaptionWordsIntoLines,
 } from "../lib/caption-layout";
-import { useCaptionFonts } from "./caption-fonts";
 
 export interface CaptionChunk {
   id: string;
@@ -87,7 +86,6 @@ export const AnimatedWord: React.FC<AnimatedWordProps> = ({
   preset,
   bottomLiftPercent = 0,
 }) => {
-  useCaptionFonts();
   if (!chunks || chunks.length === 0) return null;
 
   const currentTime = frame / fps;

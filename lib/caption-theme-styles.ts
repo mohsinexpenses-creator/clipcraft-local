@@ -41,7 +41,7 @@ export interface CaptionThemeDefinition {
 export const CAPTION_THEME_CATALOG: readonly CaptionThemeDefinition[] = [
   {
     id: 'kinetic-01',
-    label: 'Kinetic 01',
+    label: 'Kinetic',
     description: 'Layered kinetic words, with a large focal word and animated side words.',
     captionFontFamily: 'Montserrat, sans-serif',
     captionPrimaryColor: '#FFFFFF',
@@ -98,11 +98,11 @@ export const CAPTION_THEME_CATALOG: readonly CaptionThemeDefinition[] = [
     referenceTheme('style-12-money-highlight', 'Money Highlight', 'Bright green italic focal word with a deep outlined echo.', 'Montserrat, sans-serif', '#FFFFFF', '#37F02D', 4, 80),
     referenceTheme('style-13-smooth-captions', 'Smooth Captions', 'White italic lead line paired with heavy lime lettering.', 'Montserrat, sans-serif', '#FFFFFF', '#C5EB24', 3, 74),
     referenceTheme('style-14-comment-plugs', 'Comment Plugs', 'Soft white heading with a cyan italic quote and glow.', 'Outfit, sans-serif', '#FFFFFF', '#41DCEB', 2, 80),
-    referenceTheme('style-15-video-editing', 'Video Editing', 'White sans heading above a blue script payoff.', 'Outfit, sans-serif', '#FFFFFF', '#42A9F2', 4, 76),
+    referenceTheme('style-15-video-editing', 'Video Editing', 'White sans heading above a blue script payoff.', 'Outfit, sans-serif', '#FFFFFF', '#39B2F6', 4, 76),
     referenceTheme('style-16-editing-style', 'Editing Style', 'A large purple display word with quiet white supporting text.', 'Archivo Black, sans-serif', '#FFFFFF', '#9A55F5', 5, 72),
     referenceTheme('style-17-hook-anyone', 'Hook Anyone', 'Red condensed headline above three spaced white words.', 'Bangers, sans-serif', '#FFFFFF', '#E23D2D', 5, 78),
-    referenceTheme('style-18-super-smooth', 'Super Smooth', 'Heavy white word overlapped with cyan italic serif lettering.', 'Outfit, sans-serif', '#FFFFFF', '#3DD5E5', 2, 88),
-    referenceTheme('style-19-drag-drop-presets', 'Drag and Drop Presets', 'White bookend words around an orange handwritten phrase.', 'Poppins, sans-serif', '#FFFFFF', '#ECA03D', 5, 72),
+    referenceTheme('style-18-super-smooth', 'Super Smooth', 'Heavy Poppins white lettering overlapped with cyan Lobster script.', 'Poppins, sans-serif', '#FFFFFF', '#3DD5E5', 2, 88),
+    referenceTheme('style-19-drag-drop-presets', 'Drag and Drop Presets', 'Poppins bookend words around an orange Dancing Script phrase.', 'Poppins, sans-serif', '#FFFFFF', '#ECA731', 5, 72),
   ],
 ];
 

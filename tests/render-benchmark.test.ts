@@ -49,7 +49,7 @@ test("every frozen benchmark preset ID resolves to its shipped visual contract",
     (preset) => preset.id === renderDefaults.filterPreset,
   );
 
-  assert.equal(caption?.name, "Kinetic 01");
+  assert.equal(caption?.name, "Kinetic");
   assert.equal(caption?.captionTheme, "kinetic-01");
   assert.equal(hook?.kind, "hook");
   assert.equal(hook?.name, "Signal Stamp");

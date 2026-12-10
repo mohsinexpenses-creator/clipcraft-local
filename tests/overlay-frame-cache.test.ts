@@ -212,7 +212,6 @@ test("hook-only edits invalidate the combined caption sequence but reuse indepen
     fps: 30,
     durationInFrames: 1890,
     canvas,
-    customFonts: [],
   });
   const captionAfter = buildCaptionOverlayFrameCacheKey({
     ...{
@@ -221,7 +220,6 @@ test("hook-only edits invalidate the combined caption sequence but reuse indepen
       fps: 30,
       durationInFrames: 1890,
       canvas,
-      customFonts: [],
     },
   });
   assert.notEqual(captionBefore, captionAfter, "the changed visible hook cannot reuse stale text frames");

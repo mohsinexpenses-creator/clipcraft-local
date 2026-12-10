@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CustomFont, OverlayStylePreset } from '@/lib/types';
+import { OverlayStylePreset } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -22,7 +22,6 @@ import { buildBackground, parseBackground } from '@/lib/overlay-bg';
 interface OverlayStyleEditorProps {
   kind: 'hook' | 'cta';
   value: OverlayStylePreset;
-  customFonts?: CustomFont[];
   onChange: (preset: OverlayStylePreset) => void;
 }
 
@@ -258,7 +257,6 @@ const BackgroundField: React.FC<{
 export const OverlayStyleEditor: React.FC<OverlayStyleEditorProps> = ({
   kind,
   value,
-  customFonts = [],
   onChange,
 }) => {
   const [presets, setPresets] = useState<OverlayStylePreset[]>([]);
@@ -269,15 +267,7 @@ export const OverlayStyleEditor: React.FC<OverlayStyleEditorProps> = ({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [defaultSuccess, setDefaultSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const overlayFonts = [
-    ...OVERLAY_FONTS,
-    ...customFonts.filter((font, index) =>
-      customFonts.findIndex((candidate) => candidate.family.toLocaleLowerCase() === font.family.toLocaleLowerCase()) === index,
-    ).map((font) => ({
-      label: `${font.family} · custom`,
-      value: `'${font.family}', sans-serif`,
-    })),
-  ];
+  const overlayFonts = OVERLAY_FONTS;
 
   const loadPresets = useCallback(async (): Promise<OverlayStylePreset[]> => {
     const res = await fetch(`/api/overlay-presets?kind=${kind}`);

@@ -23,7 +23,7 @@ export type ReferenceThemeId =
   | "style-19-drag-drop-presets";
 
 type TextColor = "primary" | "accent" | "white" | "muted";
-type MotionDirection = "up" | "down" | "left" | "right" | "none";
+type MotionDirection = "up" | "down" | "left" | "right" | "up-left" | "none";
 
 interface ReferenceRowStyle {
   fontFamily: string;
@@ -32,6 +32,7 @@ interface ReferenceRowStyle {
   color: TextColor;
   uppercase?: boolean;
   capitalize?: boolean;
+  caseStyle?: "sentence" | "lowercase";
   italic?: boolean;
   letterSpacing?: number;
   wordGap?: number;
@@ -59,7 +60,7 @@ interface ReferenceRowStyle {
   glow?: boolean;
   glowScale?: number;
   stroke?: string;
-  accentGradient?: "red" | "gold";
+  accentGradient?: "red" | "gold" | "purple";
 }
 
 interface ReferenceThemeStyle {
@@ -157,33 +158,33 @@ const REFERENCE_THEME_STYLES: Record<ReferenceThemeId, ReferenceThemeStyle> = {
     ],
   },
   "style-13-smooth-captions": {
-    rowWordCounts: [2, 1], overlap: 0.12, durationSeconds: 0.3, gap: 0,
+    rowWordCounts: [2, 1], overlap: 0.38, durationSeconds: 0.46, gap: 0, lastRowOnTop: true,
     rows: [
-      { fontFamily: "Montserrat, sans-serif", fontWeight: 800, size: 0.72, color: "primary", italic: true, motion: "down", travel: 0.1 },
-      { fontFamily: "Poppins, sans-serif", fontWeight: 900, size: 0.82, color: "accent", motion: "up", travel: 0.12 },
+      { fontFamily: "Poppins, sans-serif", fontWeight: 800, size: 0.82, color: "primary", capitalize: true, italic: true, wordGap: 0.08, motion: "none", revealCharactersFromFirst: true, characterStaggerFrames: 2, characterDirection: "right" },
+      { fontFamily: "Poppins, sans-serif", fontWeight: 900, size: 1.12, color: "accent", capitalize: true, wordGap: 0.05, motion: "up", travel: 0.38, delaySeconds: 0.04, stretchIn: true, bounceIn: true, bounceDirection: "up", bounceDamping: 7, textShadow: "0 3px 8px rgba(197, 235, 36, 0.18)" },
     ],
   },
   "style-14-comment-plugs": {
-    rowWordCounts: [1, 1], overlap: 0.14, durationSeconds: 0.34, gap: 0,
+    rowWordCounts: [1, 1], overlap: 0.34, durationSeconds: 0.46, gap: 0, lastRowOnTop: true,
     rows: [
-      { fontFamily: "Outfit, sans-serif", fontWeight: 700, size: 0.92, color: "primary", motion: "down", travel: 0.12, textShadow: "0 0 10px rgba(255,255,255,0.35)" },
-      { fontFamily: "DM Serif Display, serif", fontWeight: 400, size: 1.02, color: "accent", italic: true, motion: "up", travel: 0.18, glow: true },
+      { fontFamily: "Montserrat, sans-serif", fontWeight: 900, size: 1.02, color: "primary", capitalize: true, motion: "right", travel: 0.75, revealCharactersFromFirst: true, characterStaggerFrames: 1, characterDirection: "right", blurIn: 6, textShadow: "0 4px 8px rgba(0, 0, 0, 0.32)" },
+      { fontFamily: "DM Serif Display, serif", fontWeight: 400, size: 1.28, color: "accent", capitalize: true, italic: true, motion: "none", travel: 0.42, delaySeconds: 0.04, revealCharactersFromFirst: true, characterStaggerFrames: 1, characterDirection: "right", characterBounce: true, characterBounceGrowth: 0.12, bounceDamping: 10, textShadow: "none", stroke: "0.8px rgba(65, 220, 235, 0.48)" },
     ],
     quoteLastRow: true,
   },
   "style-15-video-editing": {
-    rowWordCounts: [2, 2], overlap: 0.16, durationSeconds: 0.3, gap: 0,
+    rowWordCounts: [2, 2], overlap: 0.28, durationSeconds: 0.46, gap: 0, lastRowOnTop: true,
     rows: [
-      { fontFamily: "Outfit, sans-serif", fontWeight: 500, size: 0.86, color: "primary", motion: "down", travel: 0.12 },
-      { fontFamily: "Dancing Script, cursive", fontWeight: 700, size: 1.02, color: "accent", italic: true, motion: "up", travel: 0.18 },
+      { fontFamily: "Outfit, sans-serif", fontWeight: 600, size: 0.92, color: "primary", capitalize: true, wordGap: 0.12, motion: "up-left", travel: 0.82, revealCharactersFromFirst: true, characterStaggerFrames: 1, characterDirection: "right", textShadow: "0 3px 6px rgba(0, 0, 0, 0.28)" },
+      { fontFamily: "Kalam, cursive", fontWeight: 700, size: 1.18, color: "accent", capitalize: true, wordGap: 0.08, motion: "up", travel: 0.38, delaySeconds: 0.08, stretchIn: true, wordStaggerFrames: 1, textShadow: "0 3px 8px rgba(57, 178, 246, 0.24)" },
     ],
   },
   "style-16-editing-style": {
-    rowWordCounts: [3, 1, 1], overlap: 0.02, durationSeconds: 0.28, gap: 0.02,
+    rowWordCounts: [3, 1, 1], overlap: 0.02, durationSeconds: 0.42, gap: 0.02,
     rows: [
-      { fontFamily: "Outfit, sans-serif", fontWeight: 400, size: 0.42, color: "muted", motion: "down", travel: 0.08 },
-      { fontFamily: "Archivo Black, sans-serif", fontWeight: 400, size: 1.02, color: "accent", uppercase: true, motion: "up", travel: 0.14, wordStaggerFrames: 1 },
-      { fontFamily: "Outfit, sans-serif", fontWeight: 400, size: 0.34, color: "muted", motion: "up", travel: 0.06 },
+      { fontFamily: "Outfit, sans-serif", fontWeight: 400, size: 0.42, color: "muted", caseStyle: "sentence", wordGap: 0.12, motion: "left", travel: 1.5, blurIn: 8, alignToRow: 1, alignEdge: "start" },
+      { fontFamily: "Archivo Black, sans-serif", fontWeight: 400, size: 1.02, color: "accent", uppercase: true, letterSpacing: -0.015, motion: "none", textShadow: "none", wordStaggerFrames: 1, revealCharactersFromFirst: true, characterStaggerFrames: 2, characterDirection: "right", characterTravel: 0.26 },
+      { fontFamily: "Outfit, sans-serif", fontWeight: 400, size: 0.34, color: "muted", caseStyle: "lowercase", motion: "right", travel: 1.5, blurIn: 8, alignToRow: 1, alignEdge: "end" },
     ],
   },
   "style-17-hook-anyone": {
@@ -194,18 +195,18 @@ const REFERENCE_THEME_STYLES: Record<ReferenceThemeId, ReferenceThemeStyle> = {
     ],
   },
   "style-18-super-smooth": {
-    rowWordCounts: [1, 1], overlap: 0.2, durationSeconds: 0.34, gap: 0,
+    rowWordCounts: [1, 1], overlap: 0.34, durationSeconds: 0.34, gap: 0, lastRowOnTop: true,
     rows: [
-      { fontFamily: "Outfit, sans-serif", fontWeight: 900, size: 1.12, color: "primary", motion: "down", travel: 0.16 },
-      { fontFamily: "DM Serif Display, serif", fontWeight: 400, size: 1.08, color: "accent", italic: true, motion: "up", travel: 0.18 },
+      { fontFamily: "Poppins, sans-serif", fontWeight: 900, size: 1.12, color: "primary", capitalize: true, motion: "none", travel: 0.18, revealCharactersFromFirst: true, characterStaggerFrames: 2, characterDirection: "right", characterBounce: true, characterTravel: 0, characterBounceGrowth: 0.12, textShadow: "0 4px 8px rgba(0, 0, 0, 0.38)" },
+      { fontFamily: "Lobster, cursive", fontWeight: 400, size: 1.08, color: "accent", capitalize: true, motion: "right", travel: 0.48, delaySeconds: 0.06, revealCharactersFromFirst: true, characterStaggerFrames: 2, characterDirection: "left", characterTravel: 0.22, textShadow: "0 3px 10px rgba(61, 213, 229, 0.22)" },
     ],
   },
   "style-19-drag-drop-presets": {
-    rowWordCounts: [1, 3, 1], overlap: 0.04, durationSeconds: 0.3, gap: 0,
+    rowWordCounts: [1, 3, 1], overlap: 0.08, durationSeconds: 0.42, gap: 0.04, lastRowOnTop: true,
     rows: [
-      { fontFamily: "Poppins, sans-serif", fontWeight: 900, size: 0.72, color: "primary", motion: "down", travel: 0.1 },
-      { fontFamily: "Dancing Script, cursive", fontWeight: 700, size: 0.9, color: "accent", italic: true, motion: "left", travel: 0.2 },
-      { fontFamily: "Outfit, sans-serif", fontWeight: 800, size: 0.52, color: "primary", motion: "up", travel: 0.08 },
+      { fontFamily: "Poppins, sans-serif", fontWeight: 900, size: 0.72, color: "primary", capitalize: true, wordGap: 0.28, motion: "right", travel: 0.48, revealCharactersFromFirst: true, characterStaggerFrames: 2, characterDirection: "right", characterTravel: 0.12, textShadow: "0 3px 6px rgba(0, 0, 0, 0.28)" },
+      { fontFamily: "Dancing Script, cursive", fontWeight: 700, size: 0.90, color: "accent", capitalize: true, italic: true, wordGap: 0.32, motion: "none", travel: 0.22, delaySeconds: 0.04, revealCharactersFromFirst: true, characterStaggerFrames: 2, characterDirection: "right", characterBounce: true, characterTravel: 0, characterBounceGrowth: 0.10, textShadow: "0 3px 8px rgba(236, 167, 49, 0.18)" },
+      { fontFamily: "Poppins, sans-serif", fontWeight: 800, size: 0.52, color: "primary", capitalize: true, wordGap: 0.28, motion: "down", travel: 0.62, delaySeconds: 0.08, revealCharactersFromFirst: true, characterStaggerFrames: 2, characterDirection: "right", characterTravel: 0.10, textShadow: "0 3px 6px rgba(0, 0, 0, 0.28)" },
     ],
   },
 };
@@ -232,6 +233,20 @@ function resolveColor(color: TextColor, primary: string, secondary: string): str
 
 let textMeasureContext: CanvasRenderingContext2D | null = null;
 
+function formatReferenceText(text: string, rowStyle: ReferenceRowStyle, wordIndex: number): string {
+  if (rowStyle.uppercase) return text.toUpperCase();
+  if (rowStyle.caseStyle === "lowercase") return text.toLowerCase();
+  if (rowStyle.caseStyle === "sentence") {
+    const normalized = text.toLowerCase();
+    return wordIndex === 0
+      ? normalized.replace(/^./u, (character) => character.toUpperCase())
+      : normalized;
+  }
+  return rowStyle.capitalize
+    ? text.replace(/^./u, (character) => character.toUpperCase())
+    : text;
+}
+
 function measureRowWidth(words: WordTiming[], rowStyle: ReferenceRowStyle, fontSize: number): number {
   if (typeof document === "undefined") return 0;
   if (!textMeasureContext) textMeasureContext = document.createElement("canvas").getContext("2d");
@@ -240,12 +255,8 @@ function measureRowWidth(words: WordTiming[], rowStyle: ReferenceRowStyle, fontS
   textMeasureContext.font = `${rowStyle.italic ? "italic " : ""}${rowStyle.fontWeight} ${fontSize}px ${rowStyle.fontFamily}`;
   const letterSpacing = (rowStyle.letterSpacing ?? 0) * fontSize;
   const wordGap = Math.max(2, fontSize * (rowStyle.wordGap ?? 0.035));
-  const textWidth = words.reduce((width, word) => {
-    const text = rowStyle.uppercase
-      ? word.text.toUpperCase()
-      : rowStyle.capitalize
-        ? word.text.replace(/^./u, (character) => character.toUpperCase())
-        : word.text;
+  const textWidth = words.reduce((width, word, wordIndex) => {
+    const text = formatReferenceText(word.text, rowStyle, wordIndex);
     return width + textMeasureContext!.measureText(text).width + Math.max(0, text.length - 1) * letterSpacing;
   }, 0);
 
@@ -327,11 +338,15 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
           ? travel * (1 - rowOpacity)
           : rowStyle.motion === "right"
             ? -travel * (1 - rowOpacity)
-            : 0;
-        const motionY = rowStyle.motion === "up"
+            : rowStyle.motion === "up-left"
+              ? -travel * (1 - rowOpacity)
+              : 0;
+        const motionY = rowStyle.motion === "up" || rowStyle.motion === "up-left"
           ? travel * (1 - rowOpacity)
           : rowStyle.motion === "down"
-            ? -travel * (1 - rowOpacity)
+            ? variant === "style-19-drag-drop-presets"
+              ? travel * (1 - rowOpacity)
+              : -travel * (1 - rowOpacity)
             : 0;
         const translate = `${(motionX + fittedSize * (rowStyle.offsetX ?? 0) + edgeOffset).toFixed(2)}px ${motionY.toFixed(2)}px`;
         const glowSize = Math.max(4, fittedSize * 0.16 * (rowStyle.glowScale ?? 1));
@@ -397,11 +412,7 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                   );
               const wordOpacity = Math.min(1, Math.max(0, wordProgress));
               const colorRole = rowStyle.wordColors?.[wordIndex] ?? rowStyle.color;
-              const displayText = rowStyle.uppercase
-                ? word.text.toUpperCase()
-                : rowStyle.capitalize
-                  ? word.text.replace(/^./u, (character) => character.toUpperCase())
-                  : word.text;
+              const displayText = formatReferenceText(word.text, rowStyle, wordIndex);
               const characters = rowStyle.revealCharactersFromFirst
                 ? Array.from(displayText)
                 : null;
@@ -423,10 +434,12 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                       ? {
                           backgroundImage: rowStyle.accentGradient === "gold"
                             ? `linear-gradient(180deg, color-mix(in srgb, ${secondaryColor} 50%, #fff36a) 0%, color-mix(in srgb, ${secondaryColor} 55%, #ffd000) 52%, color-mix(in srgb, ${secondaryColor} 45%, #ff8a00) 100%)`
-                            : `linear-gradient(90deg, color-mix(in srgb, ${secondaryColor} 74%, #720d18) 0%, color-mix(in srgb, ${secondaryColor} 44%, #ffffff) 50%, color-mix(in srgb, ${secondaryColor} 74%, #720d18) 100%)`,
-                          backgroundClip: "text",
-                          WebkitBackgroundClip: "text",
-                          WebkitTextFillColor: "transparent",
+                            : rowStyle.accentGradient === "purple"
+                              ? "linear-gradient(90deg, #794DE9 0%, #906DE6 48%, #673CE3 100%)"
+                              : `linear-gradient(90deg, color-mix(in srgb, ${secondaryColor} 74%, #720d18) 0%, color-mix(in srgb, ${secondaryColor} 44%, #ffffff) 50%, color-mix(in srgb, ${secondaryColor} 74%, #720d18) 100%)`,
+                          backgroundClip: rowStyle.accentGradient === "purple" ? "text" : undefined,
+                          WebkitBackgroundClip: rowStyle.accentGradient === "purple" ? "text" : undefined,
+                          WebkitTextFillColor: rowStyle.accentGradient === "purple" ? "transparent" : undefined,
                         }
                       : {}),
                     opacity: rowOpacity > 0 ? wordOpacity / Math.max(rowOpacity, 0.001) : 0,
@@ -442,9 +455,14 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                 >
                   {characters
                     ? characters.map((character, characterIndex) => {
+                        const lineCharacterIndex = variant === "style-19-drag-drop-presets"
+                          ? words.slice(0, wordIndex).reduce((count, priorWord, priorIndex) =>
+                              count + Array.from(formatReferenceText(priorWord.text, rowStyle, priorIndex)).length,
+                            0) + characterIndex
+                          : characterIndex;
                         const characterStart = rowStartFrame +
                           wordDelayFrames +
-                          characterIndex * (rowStyle.characterStaggerFrames ?? 1);
+                          lineCharacterIndex * (rowStyle.characterStaggerFrames ?? 1);
                         const characterFrame = frame - characterStart;
                         const characterProgress = rowStyle.characterBounce
                           ? characterFrame < 0
@@ -467,12 +485,25 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                             );
                         const characterDirection = rowStyle.characterDirection === "right" ? 1 : -1;
                         const characterTravel = fittedSize * (rowStyle.characterTravel ?? 0.58) * characterIndex;
-                        const bounceTravel = travel * (1 + characterIndex * (rowStyle.characterBounceGrowth ?? 0));
+                        const bounceTravel = travel * (1 + lineCharacterIndex * (rowStyle.characterBounceGrowth ?? 0)) *
+                          (variant === "style-18-super-smooth"
+                            ? 1.75
+                            : variant === "style-19-drag-drop-presets"
+                              ? 2.35
+                              : 1);
                         const bounceOffsetY = rowStyle.characterBounce
                           ? interpolate(
                               characterFrame,
-                              [0, 3, 7],
-                              [bounceTravel, -bounceTravel * 0.16, 0],
+                              variant === "style-18-super-smooth"
+                                ? [0, 3, 7, 11]
+                                : variant === "style-19-drag-drop-presets"
+                                  ? [0, 3, 7, 11]
+                                  : [0, 3, 7],
+                              variant === "style-18-super-smooth"
+                                ? [0, -bounceTravel * 1.25, bounceTravel * 0.16, 0]
+                                : variant === "style-19-drag-drop-presets"
+                                  ? [0, -bounceTravel * 1.35, bounceTravel * 0.12, 0]
+                                  : [bounceTravel, -bounceTravel * 0.16, 0],
                               { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) },
                             )
                           : 0;
@@ -485,7 +516,24 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                                 ? Math.min(1, Math.max(0, characterProgress / Math.max(rowOpacity, 0.001)))
                                 : 0,
                               whiteSpace: "pre",
-                              translate: `${(characterDirection * characterTravel * (1 - characterProgress)).toFixed(2)}px ${bounceOffsetY.toFixed(2)}px`,
+                              ...(variant === "style-16-editing-style"
+                                ? {
+                                    color: "#794DE9",
+                                    backgroundImage: "none",
+                                    WebkitTextFillColor: "#794DE9",
+                                    clipPath: `inset(0 ${(100 * (1 - characterProgress)).toFixed(1)}% 0 0)`,
+                                  }
+                                : rowStyle.accentGradient === "purple"
+                                  ? {
+                                      backgroundImage: "linear-gradient(90deg, #794DE9 0%, #906DE6 48%, #673CE3 100%)",
+                                      backgroundClip: "text",
+                                      WebkitBackgroundClip: "text",
+                                      WebkitTextFillColor: "transparent",
+                                    }
+                                  : {}),
+                              translate: variant === "style-16-editing-style"
+                                ? `${(-characterTravel * (1 - characterProgress)).toFixed(2)}px ${bounceOffsetY.toFixed(2)}px`
+                                : `${(characterDirection * characterTravel * (1 - characterProgress)).toFixed(2)}px ${bounceOffsetY.toFixed(2)}px`,
                             }}
                           >
                             {character}

@@ -55,7 +55,7 @@ test("shipped Remotion themes are selectable caption themes", () => {
     CAPTION_THEME_NAMES.length,
   );
   assert.equal(DEFAULT_CAPTION_PRESETS[0].captionTheme, "kinetic-01");
-  assert.equal(DEFAULT_CAPTION_PRESETS[0].name, "Kinetic 01");
+  assert.equal(DEFAULT_CAPTION_PRESETS[0].name, "Kinetic");
   assert.equal(
     DEFAULT_CAPTION_PRESETS.find((preset) => preset.captionTheme === "customize-everything")?.lineStyles?.[0].maxWords,
     2,

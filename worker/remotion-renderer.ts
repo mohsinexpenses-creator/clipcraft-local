@@ -27,8 +27,6 @@ import {
 import { OverlayFrameSequence } from "./ffmpeg-pipeline";
 import { normalizeFps } from "./ffmpeg-pipeline";
 import { resolveTempDir } from "../lib/paths";
-import { customFontFilesForRender } from "../lib/custom-fonts";
-import { startMediaServer, type ClipMediaServer } from "./clip-http-server";
 import {
   getBrollCardCroppedCanvasEnabled,
   getCaptionActiveRangeRenderingEnabled,
@@ -433,50 +431,13 @@ interface OverlayFrameCachePhase {
   startAtSeconds: number;
 }
 
-/**
- * A custom-font loopback URL includes a random worker port, so it must never be
- * part of a cache key. The immutable registry id + current file metadata is the
- * visual identity instead; a replaced/deleted font invalidates safely.
- */
-function customFontCacheIdentity(
-  fonts: Array<{ id: string; family: string; weight: number; filePath: string; format: string }>,
-): Array<{ id: string; family: string; weight: number; format: string; bytes: number; mtimeMs: number }> {
-  return fonts
-    .map((font) => {
-      try {
-        const stat = fs.statSync(font.filePath);
-        return {
-          id: font.id,
-          family: font.family,
-          weight: font.weight,
-          format: font.format,
-          bytes: stat.size,
-          mtimeMs: Math.round(stat.mtimeMs),
-        };
-      } catch {
-        // `customFontFilesForRender` normally filtered this already; retaining a
-        // marker makes a race-to-delete a new key rather than stale font pixels.
-        return {
-          id: font.id,
-          family: font.family,
-          weight: font.weight,
-          format: font.format,
-          bytes: -1,
-          mtimeMs: -1,
-        };
-      }
-    })
-    .sort((a, b) => a.id.localeCompare(b.id));
-}
-
-/** Build the caption-frame key without ephemeral loopback URLs or runtime tuning. */
+/** Build the caption-frame key without runtime tuning. */
 export function buildCaptionOverlayFrameCacheKey(input: {
-  props: Omit<CaptionOverlayCompositionProps, "customFonts">;
+  props: CaptionOverlayCompositionProps;
   phase: OverlayFrameCachePhase;
   fps: number;
   durationInFrames: number;
   canvas: OverlayCanvasRegion;
-  customFonts: Array<{ id: string; family: string; weight: number; format: string; bytes: number; mtimeMs: number }>;
 }): string {
   return buildOverlayFrameCacheKey({
     composition: "CaptionOverlayComposition",
@@ -485,7 +446,6 @@ export function buildCaptionOverlayFrameCacheKey(input: {
     fps: input.fps,
     durationInFrames: input.durationInFrames,
     canvas: input.canvas,
-    customFonts: input.customFonts,
   });
 }
 
@@ -584,6 +544,7 @@ export async function prepareRemotionCaptionOverlays(
       }) ?? undefined
     : undefined;
   inputPropsBase.renderRegion = renderRegion;
+  const renderCanvas = renderRegion ?? FULL_OVERLAY_CANVAS;
   const activeRanges = calculateCaptionActiveFrameRanges(
     inputPropsBase,
     fps,
@@ -619,13 +580,12 @@ export async function prepareRemotionCaptionOverlays(
     ReturnType<typeof import("@remotion/renderer").openBrowser>
   > | null = null;
   let cancelBridge: Awaited<ReturnType<typeof remotionCancelBridge>> | null = null;
-  let fontServer: ClipMediaServer | null = null;
   let renderer: Awaited<typeof import("@remotion/renderer")> | null = null;
   let composition: Awaited<
     ReturnType<typeof import("@remotion/renderer").selectComposition>
   > | null = null;
   let bundleDir: string | null = null;
-  let inputProps: CaptionOverlayCompositionProps = { ...inputPropsBase, customFonts: [] };
+  let inputProps: CaptionOverlayCompositionProps = { ...inputPropsBase };
   let completed = false;
 
   try {
@@ -638,55 +598,9 @@ export async function prepareRemotionCaptionOverlays(
       return { workDir, sequences: [] };
     }
 
-    // Font files are part of visual cache identity, but their worker loopback URLs
-    // are intentionally excluded: a new ephemeral port must not defeat reuse.
-    const customFontFiles = await customFontFilesForRender(
-      options.preset,
-      options.hookStyle,
-      options.ctaStyle,
-    );
-    const fontIdentity = customFontCacheIdentity(customFontFiles);
-    const activeFrameCount = activeRanges.reduce(
-      (sum, range) => sum + range.frameCount,
-      0,
-    );
-    const renderCanvas = renderRegion ?? FULL_OVERLAY_CANVAS;
-    log.info(
-      `[RENDER-DIAG] stage=caption.phase-model event=active ` +
-        `mode=${useActiveRanges ? "sparse-active-ranges" : "full-timeline"} ` +
-        `requested=${activeRangeEnabled ? 1 : 0} active_sequences=${activeRanges.length} ` +
-        `active_frames=${activeFrameCount}/${durationInFrames} ` +
-        `canvas=${renderCanvas.width}x${renderCanvas.height}@${renderCanvas.x},${renderCanvas.y} ` +
-        `cropped_canvas=${renderRegion ? 1 : 0} cropped_canvas_requested=${captionBandCropEnabled ? 1 : 0} ` +
-        `frame_cache=${cacheSettings.enabled ? "enabled" : "disabled"} ` +
-        `concurrency=${remotionConcurrency ?? "auto"}`,
-    );
-
     const ensureRenderer = async (): Promise<void> => {
       if (renderer && composition) return;
-      if (customFontFiles.length > 0 && !fontServer) {
-        fontServer = await startMediaServer(
-          customFontFiles.map((font) => ({
-            route: `fonts/${font.id}.${font.format}`,
-            filePath: font.filePath,
-          })),
-        );
-        log.detail(
-          `Custom font loopback server ready: ${customFontFiles.length} selected face(s) on 127.0.0.1:${fontServer.port}.`,
-        );
-      }
-      const fontBaseUrl = fontServer?.baseUrl;
-      inputProps = {
-        ...inputPropsBase,
-        customFonts: fontBaseUrl
-          ? customFontFiles.map((font) => ({
-              family: font.family,
-              weight: font.weight,
-              source: `${fontBaseUrl}/fonts/${font.id}.${font.format}`,
-              format: font.format,
-            }))
-          : [],
-      };
+      inputProps = { ...inputPropsBase };
       renderer = await timedRenderStage("remotion.renderer-import", () =>
         import("@remotion/renderer"),
       );
@@ -749,7 +663,6 @@ export async function prepareRemotionCaptionOverlays(
           fps,
           durationInFrames,
           canvas: renderCanvas,
-          customFonts: fontIdentity,
         }),
         phaseInfo,
         renderCanvas,
@@ -952,14 +865,6 @@ export async function prepareRemotionCaptionOverlays(
         log.warn(
           `[RENDER-DIAG] stage=chromium.browser-close event=failed time_taken_ms=${Date.now() - closeStartedAt} ${renderMemoryUsage()}`,
         );
-      }
-    }
-    const fontServerToClose = fontServer as unknown as ClipMediaServer | null;
-    if (fontServerToClose) {
-      try {
-        await fontServerToClose.close();
-      } catch {
-        log.warn("Custom font loopback server did not close cleanly.");
       }
     }
     for (const stagingDirectory of cacheStagingDirectories) {

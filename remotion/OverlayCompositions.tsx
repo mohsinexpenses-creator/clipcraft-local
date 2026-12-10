@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
-import { CaptionPreset, OverlayStylePreset, RemotionCustomFontFace, WordTimestamp } from '../lib/types';
+import { CaptionPreset, OverlayStylePreset, WordTimestamp } from '../lib/types';
 import type { OverlayCanvasRegion } from '../lib/overlay-canvas';
 import { CroppedOverlayCanvas } from './CroppedOverlayCanvas';
 import { getCtaBottomLiftPercent } from './CTAOverlay';
@@ -11,7 +11,6 @@ import { resolveCaptionThemeOverlayStyle } from '../lib/caption-theme-styles';
 import { CaptionThemeOverlay } from './caption-themes/CaptionThemeOverlay';
 import { CTAOverlay } from './CTAOverlay';
 import { HookOverlay } from './HookOverlay';
-import { useCustomFonts } from './caption-fonts';
 
 /**
  * One transparent, full-duration overlay layer (captions + hook + CTA).
@@ -30,8 +29,6 @@ export interface CaptionOverlayCompositionProps extends Record<string, unknown> 
   preset: CaptionPreset;
   hookStyle?: OverlayStylePreset;
   ctaStyle?: OverlayStylePreset;
-  /** Registered custom faces for the isolated Chromium render. */
-  customFonts?: RemotionCustomFontFace[];
   captionLiftScale?: number;
   /**
    * Optional physical PNG canvas. Children retain the virtual 1080x1920
@@ -52,11 +49,9 @@ export const CaptionOverlayComposition: React.FC<CaptionOverlayCompositionProps>
   preset,
   hookStyle,
   ctaStyle,
-  customFonts,
   captionLiftScale = 1,
   renderRegion,
 }) => {
-  useCustomFonts(customFonts);
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const currentTime = frame / fps;

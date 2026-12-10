@@ -4,7 +4,7 @@ import React, { ComponentType, useState } from 'react';
 import { Player } from '@remotion/player';
 import { cn } from 'cn';
 import { CaptionComposition } from '@/remotion/CaptionComposition';
-import { CaptionPreset, OverlayStylePreset, RemotionCustomFontFace } from '@/lib/types';
+import { CaptionPreset, OverlayStylePreset } from '@/lib/types';
 import { Switch } from '@/components/ui/switch';
 
 type PreviewBackground = 'default' | 'light-person' | 'dark-person';
@@ -15,8 +15,6 @@ interface CaptionPreviewProps {
   ctaText?: string;
   hookStyle?: OverlayStylePreset;
   ctaStyle?: OverlayStylePreset;
-  /** Locally registered faces for deterministic Player preview loading. */
-  customFonts?: RemotionCustomFontFace[];
   /** Extra classes for the outer 9:16 frame (e.g. sticky-panel sizing). */
   className?: string;
 }
@@ -27,10 +25,9 @@ export const CaptionPreview: React.FC<CaptionPreviewProps> = ({
   ctaText = 'FOLLOW FOR MORE BREAKDOWNS',
   hookStyle,
   ctaStyle,
-  customFonts,
   className,
 }) => {
-  const [previewBackground, setPreviewBackground] = useState<PreviewBackground>('default');
+  const [previewBackground, setPreviewBackground] = useState<PreviewBackground>('light-person');
   const [showTikTokOverlay, setShowTikTokOverlay] = useState(true);
   const sampleWords = [
     { word: 'Welcome', start: 0.2, end: 0.6 },
@@ -89,7 +86,6 @@ export const CaptionPreview: React.FC<CaptionPreviewProps> = ({
         )}
       >
         <Player
-        key={(customFonts ?? []).map((font) => `${font.family}:${font.weight}:${font.source}`).sort().join('|')}
         component={CaptionComposition as unknown as ComponentType<Record<string, unknown>>}
         durationInFrames={30 * 8}
         fps={30}
@@ -114,7 +110,6 @@ export const CaptionPreview: React.FC<CaptionPreviewProps> = ({
           showTikTokOverlay,
           hookStyle,
           ctaStyle,
-          customFonts,
         }}
         />
       </div>

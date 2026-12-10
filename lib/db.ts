@@ -9,7 +9,6 @@ import {
   BrollPlan,
   CaptionPreset,
   ClipRecord,
-  CustomFont,
   OverlayStylePreset,
   PipelineOptions,
   PromptTemplate,
@@ -22,7 +21,6 @@ import {
   DEFAULT_CAPTION_PRESETS,
   DEFAULT_OVERLAY_STYLE_PRESETS,
   DEFAULT_PROMPT_TEMPLATES,
-  RETIRED_OVERLAY_STYLE_PRESET_IDS,
 } from "./presets";
 import { AppError } from "./errors";
 
@@ -117,36 +115,6 @@ interface OverlayStylePresetRow extends CaptionPresetRow {
   kind: OverlayStylePreset["kind"];
 }
 
-interface CustomFontRow {
-  id: string;
-  family: string;
-  font_weight: CustomFont["weight"];
-  original_name: string;
-  storage_name: string;
-  directory: string;
-  format: CustomFont["format"];
-  mime_type: string;
-  byte_size: number;
-  sha256: string;
-  created_at: string;
-}
-
-interface TextPresetRow {
-  id: string;
-  kind: TextPreset["kind"];
-  text: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface PromptTemplateRow {
-  id: string;
-  type: PromptTemplate["type"];
-  name: string;
-  updated_at: string;
-  config_json: string;
-}
-
 const VIDEO_COLUMNS = `
   id, original_name, file_name, file_base, file_path, duration, width, height,
   file_size, status, transcript_json, transcription_provider, transcription_model,
@@ -179,7 +147,7 @@ const VIDEO_SUMMARY_SELECT = `
      FROM clips c WHERE c.video_id = v.id) AS clip_progress
 `;
 
-const CURRENT_SCHEMA_VERSION = 12;
+const CURRENT_SCHEMA_VERSION = 13;
 
 /** Absolute path used by the web process and the worker. */
 export function getDatabasePath(): string {
@@ -607,7 +575,9 @@ function migrateSchemaV9(db: SqliteDatabase): void {
 function migrateSchemaV10(db: SqliteDatabase): void {
   const clips = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'clips'`).get();
   if (!clips) return;
-  const columns = db.prepare(`PRAGMA table_info(clips)`).all() as Array<{ name: string }>;
+  const columns = db.prepare(`PRAGMA table_info(clips)`).all() as Array<{
+    name: string;
+  }>;
   if (!columns.some((column) => column.name === 'work_cancelled')) {
     db.exec(`ALTER TABLE clips ADD COLUMN work_cancelled INTEGER NOT NULL DEFAULT 0`);
   }
@@ -652,29 +622,16 @@ function migrateSchemaV11(db: SqliteDatabase): void {
 }
 
 /**
- * Schema v12: locally uploaded custom font registry. Font metadata stays in
- * SQLite while the bytes live in the user-selected font directory. The unique
- * fingerprint and family/weight pair make duplicate uploads deterministic.
+ * Schema v12 was reserved for custom-font metadata; custom fonts are no longer supported.
  */
-function migrateSchemaV12(db: SqliteDatabase): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS custom_fonts (
-      id TEXT PRIMARY KEY,
-      family TEXT NOT NULL,
-      font_weight TEXT NOT NULL CHECK (font_weight IN ('normal', 'bold', 'extra-bold', 'black')),
-      original_name TEXT NOT NULL,
-      storage_name TEXT NOT NULL,
-      directory TEXT NOT NULL,
-      format TEXT NOT NULL CHECK (format IN ('ttf', 'otf', 'woff', 'woff2')),
-      mime_type TEXT NOT NULL,
-      byte_size INTEGER NOT NULL CHECK (byte_size > 0),
-      sha256 TEXT NOT NULL UNIQUE,
-      created_at TEXT NOT NULL,
-      UNIQUE(family COLLATE NOCASE, font_weight)
-    );
-    CREATE INDEX IF NOT EXISTS custom_fonts_family_idx
-      ON custom_fonts(family COLLATE NOCASE, font_weight);
-  `);
+function migrateSchemaV12(): void {
+}
+
+/**
+ * Schema v13: remove any custom font table left by an older v12 database.
+ */
+function migrateSchemaV13(db: SqliteDatabase): void {
+  db.exec(`DROP TABLE IF EXISTS custom_fonts;`);
 }
 
 const SCHEMA_MIGRATIONS: Record<number, (db: SqliteDatabase) => void> = {
@@ -690,6 +647,7 @@ const SCHEMA_MIGRATIONS: Record<number, (db: SqliteDatabase) => void> = {
   10: migrateSchemaV10,
   11: migrateSchemaV11,
   12: migrateSchemaV12,
+  13: migrateSchemaV13,
 };
 
 export function initializeSchema(db: SqliteDatabase): void {
@@ -844,9 +802,6 @@ function seedDefaults(db: SqliteDatabase): void {
   const now = new Date().toISOString();
 
   db.transaction(() => {
-    db.prepare(
-      `DELETE FROM overlay_style_presets WHERE id IN (${RETIRED_OVERLAY_STYLE_PRESET_IDS.map(() => "?").join(",")})`,
-    ).run(...RETIRED_OVERLAY_STYLE_PRESET_IDS);
     const shippedCaptionPresetIds = DEFAULT_CAPTION_PRESETS.map((preset) => preset._id);
     db.prepare(
       `DELETE FROM caption_presets WHERE id LIKE 'caption-theme-%' AND id NOT IN (${shippedCaptionPresetIds.map(() => "?").join(",")})`,
@@ -1082,21 +1037,6 @@ function mapOverlayStylePreset(row: OverlayStylePresetRow): OverlayStylePreset {
   };
 }
 
-function mapCustomFont(row: CustomFontRow): CustomFont {
-  return {
-    id: row.id,
-    family: row.family,
-    weight: row.font_weight,
-    originalName: row.original_name,
-    storageName: row.storage_name,
-    directory: row.directory,
-    format: row.format,
-    mimeType: row.mime_type,
-    byteSize: row.byte_size,
-    createdAt: row.created_at,
-  };
-}
-
 function mapTextPreset(row: TextPresetRow): TextPreset {
   return {
     _id: row.id,
@@ -1146,67 +1086,6 @@ function removeJobsForRecord(
 }
 
 /** All registered local custom fonts, ordered predictably for pickers. */
-export async function listCustomFonts(): Promise<CustomFont[]> {
-  const rows = getDatabase()
-    .prepare(`SELECT * FROM custom_fonts ORDER BY family COLLATE NOCASE, font_weight, created_at`)
-    .all() as CustomFontRow[];
-  return rows.map(mapCustomFont);
-}
-
-export async function getCustomFont(id: string): Promise<CustomFont | null> {
-  const row = getDatabase()
-    .prepare(`SELECT * FROM custom_fonts WHERE id = ?`)
-    .get(id) as CustomFontRow | undefined;
-  return row ? mapCustomFont(row) : null;
-}
-
-/**
- * Insert one registry entry. The file writer creates the uniquely named file
- * first and removes it if this throws, so SQLite remains the source of truth.
- */
-export async function saveCustomFont(font: CustomFont & { sha256: string }): Promise<CustomFont> {
-  const db = getDatabase();
-  try {
-    db.prepare(`
-      INSERT INTO custom_fonts
-        (id, family, font_weight, original_name, storage_name, directory, format, mime_type, byte_size, sha256, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      font.id,
-      font.family,
-      font.weight,
-      font.originalName,
-      font.storageName,
-      font.directory,
-      font.format,
-      font.mimeType,
-      font.byteSize,
-      font.sha256,
-      font.createdAt,
-    );
-  } catch (error) {
-    if ((error as { code?: string }).code?.startsWith('SQLITE_CONSTRAINT')) {
-      throw new AppError('That custom font is already registered.', {
-        status: 409,
-        resolution: 'Use the existing family and weight in the picker, or upload a different font file.',
-      });
-    }
-    throw error;
-  }
-  return { ...font };
-}
-
-/** Remove one registry entry and return it so the caller can remove its file safely. */
-export async function deleteCustomFont(id: string): Promise<CustomFont | null> {
-  const db = getDatabase();
-  return db.transaction(() => {
-    const row = db.prepare(`SELECT * FROM custom_fonts WHERE id = ?`).get(id) as CustomFontRow | undefined;
-    if (!row) return null;
-    db.prepare(`DELETE FROM custom_fonts WHERE id = ?`).run(id);
-    return mapCustomFont(row);
-  }).immediate();
-}
-
 export async function listOverlayStylePresets(
   kind?: "hook" | "cta",
 ): Promise<OverlayStylePreset[]> {
@@ -1343,10 +1222,6 @@ export async function resetOverlayStylePresets(): Promise<
   `);
 
   db.transaction(() => {
-    db.prepare(
-      `DELETE FROM overlay_style_presets WHERE id IN (${RETIRED_OVERLAY_STYLE_PRESET_IDS.map(() => "?").join(",")})`,
-    ).run(...RETIRED_OVERLAY_STYLE_PRESET_IDS);
-
     for (const preset of DEFAULT_OVERLAY_STYLE_PRESETS) {
       // The destructuring is not decoration: everything left in `config` is what lands in
       // `config_json`, so the columns and the default flag (handled below) are pulled out.
@@ -2007,6 +1882,9 @@ export function saveClipBrollPlanForRunningJobSync(
       SELECT 1 FROM jobs
       WHERE id = ? AND status = 'running' AND started_at = ?
         AND (? IS NULL OR claim_token = ?)
+
+
+
     )`).run(
       serializeJson(record),
       clipId,
@@ -2346,4 +2224,20 @@ export async function saveTextPreset(preset: TextPreset): Promise<TextPreset> {
 export async function deleteTextPreset(id: string): Promise<boolean> {
   getDatabase().prepare("DELETE FROM text_presets WHERE id = ?").run(id);
   return true;
+}
+
+interface TextPresetRow {
+  id: string;
+  kind: "hook" | "cta";
+  text: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PromptTemplateRow {
+  id: string;
+  type: "viral_detection" | "hook_generation" | "cta_generation";
+  name: string;
+  updated_at: string;
+  config_json: string;
 }
