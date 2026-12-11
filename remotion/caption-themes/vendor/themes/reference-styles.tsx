@@ -75,6 +75,22 @@ interface ReferenceThemeStyle {
   accentDot?: boolean;
 }
 
+export function accentGradientTextStyle(
+  accentGradient: "red" | "gold" | "purple",
+  secondaryColor: string,
+): React.CSSProperties {
+  return {
+    backgroundImage: accentGradient === "gold"
+      ? `linear-gradient(180deg, color-mix(in srgb, ${secondaryColor} 50%, #fff36a) 0%, color-mix(in srgb, ${secondaryColor} 55%, #ffd000) 52%, color-mix(in srgb, ${secondaryColor} 45%, #ff8a00) 100%)`
+      : accentGradient === "purple"
+        ? "linear-gradient(90deg, #794DE9 0%, #906DE6 48%, #673CE3 100%)"
+        : `linear-gradient(90deg, color-mix(in srgb, ${secondaryColor} 74%, #720d18) 0%, color-mix(in srgb, ${secondaryColor} 44%, #ffffff) 50%, color-mix(in srgb, ${secondaryColor} 74%, #720d18) 100%)`,
+    backgroundClip: "text",
+    WebkitBackgroundClip: "text",
+    WebkitTextFillColor: "transparent",
+  };
+}
+
 const REFERENCE_THEME_STYLES: Record<ReferenceThemeId, ReferenceThemeStyle> = {
   "style-02-clean-style": {
     rowWordCounts: [1, 1], overlap: 0.2, durationSeconds: 0.34, gap: 0,
@@ -431,16 +447,7 @@ const ReferenceThemeContent: React.FC<InternalThemeProps & { variant: ReferenceT
                     textShadow,
                     WebkitTextStroke: rowStyle.stroke,
                     ...(rowStyle.accentGradient
-                      ? {
-                          backgroundImage: rowStyle.accentGradient === "gold"
-                            ? `linear-gradient(180deg, color-mix(in srgb, ${secondaryColor} 50%, #fff36a) 0%, color-mix(in srgb, ${secondaryColor} 55%, #ffd000) 52%, color-mix(in srgb, ${secondaryColor} 45%, #ff8a00) 100%)`
-                            : rowStyle.accentGradient === "purple"
-                              ? "linear-gradient(90deg, #794DE9 0%, #906DE6 48%, #673CE3 100%)"
-                              : `linear-gradient(90deg, color-mix(in srgb, ${secondaryColor} 74%, #720d18) 0%, color-mix(in srgb, ${secondaryColor} 44%, #ffffff) 50%, color-mix(in srgb, ${secondaryColor} 74%, #720d18) 100%)`,
-                          backgroundClip: rowStyle.accentGradient === "purple" ? "text" : undefined,
-                          WebkitBackgroundClip: rowStyle.accentGradient === "purple" ? "text" : undefined,
-                          WebkitTextFillColor: rowStyle.accentGradient === "purple" ? "transparent" : undefined,
-                        }
+                      ? accentGradientTextStyle(rowStyle.accentGradient, secondaryColor)
                       : {}),
                     opacity: rowOpacity > 0 ? wordOpacity / Math.max(rowOpacity, 0.001) : 0,
                     whiteSpace: "pre",

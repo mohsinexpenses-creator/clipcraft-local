@@ -152,7 +152,7 @@ export function yunetModelPath(): string {
 
 export function yunetModelPresent(): boolean {
   try {
-    const stat = fs.statSync(yunetModelPath());
+    const stat = fs.statSync(/*turbopackIgnore: true*/ yunetModelPath());
     return stat.isFile() && stat.size > 100_000;
   } catch {
     return false;

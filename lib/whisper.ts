@@ -107,7 +107,7 @@ export function cleanupLegacyWhisperArtifacts(basePath: string): void {
   for (const suffix of ['.json', '.wav.tmp']) {
     const candidate = `${basePath}${suffix}`;
     try {
-      if (fs.existsSync(candidate)) fs.unlinkSync(candidate);
+      if (fs.existsSync(/*turbopackIgnore: true*/ candidate)) fs.unlinkSync(candidate);
     } catch {
       // Ignore cleanup errors.
     }

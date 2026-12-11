@@ -96,7 +96,7 @@ export function getFfmpegPath(): string {
   ];
 
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
+    if (fs.existsSync(/*turbopackIgnore: true*/ candidate)) return candidate;
   }
 
   // 4) Last resort: whatever is on PATH (Windows: `winget install Gyan.FFmpeg`).
@@ -125,7 +125,7 @@ let filterScriptSupport: boolean | null = null;
 export function ffmpegSupportsFilterScript(): boolean {
   if (filterScriptSupport !== null) return filterScriptSupport;
   try {
-    const probe = spawnSync(getFfmpegPath(), ["-hide_banner", "-h", "full"], {
+    const probe = spawnSync(/*turbopackIgnore: true*/ getFfmpegPath(), ["-hide_banner", "-h", "full"], {
       encoding: "utf8",
       timeout: 20_000,
       windowsHide: true,
@@ -275,7 +275,7 @@ export function runFfmpeg(
       );
     }
 
-    const child = spawn(ffmpegBin, budgetedArgs, {
+    const child = spawn(/*turbopackIgnore: true*/ ffmpegBin, budgetedArgs, {
       windowsHide: true,
       // A process group lets cancellation reap FFmpeg descendants on Unix instead
       // of leaving a writer holding the partially rendered MP4 open.
@@ -720,6 +720,7 @@ export async function probeMediaWithFfprobe(
   const ffprobeBin = getFfprobePath();
   return new Promise((resolve, reject) => {
     const child = spawn(
+      /*turbopackIgnore: true*/
       ffprobeBin,
       [
         "-v",
@@ -806,7 +807,7 @@ export async function getVideoMetadata(
 
   const ffmpegBin = getFfmpegPath();
   return new Promise((resolve, reject) => {
-    const child = spawn(ffmpegBin, ["-hide_banner", "-i", inputPath], {
+    const child = spawn(/*turbopackIgnore: true*/ ffmpegBin, ["-hide_banner", "-i", inputPath], {
       windowsHide: true,
     });
     let stderr = "";

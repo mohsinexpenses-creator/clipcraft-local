@@ -103,6 +103,7 @@ export function getOverlayFrameCacheSettings(
   return {
     enabled: !isDisabled(env.OVERLAY_RENDER_CACHE_ENABLED),
     directory: path.resolve(
+      /*turbopackIgnore: true*/
       configuredDirectory || path.join(getTempDirValue(), "overlay-frame-cache"),
     ),
     maxBytes: Math.floor(maxMb * 1024 * 1024),
@@ -453,16 +454,16 @@ function cacheDirectories(settings: OverlayFrameCacheSettings): CacheDirectorySt
     const directory = cacheKindDirectory(settings, kind);
     let children: fs.Dirent[];
     try {
-      children = fs.readdirSync(directory, { withFileTypes: true });
+      children = fs.readdirSync(/*turbopackIgnore: true*/ directory, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const child of children) {
-      const candidate = path.join(directory, child.name);
+      const candidate = path.join(/*turbopackIgnore: true*/ directory, child.name);
       if (!child.isDirectory()) continue;
       if (child.name.startsWith(".staging-")) {
         try {
-          const stat = fs.statSync(candidate);
+          const stat = fs.statSync(/*turbopackIgnore: true*/ candidate);
           if (Date.now() - stat.mtimeMs > STAGING_MAX_AGE_MS) {
             fs.rmSync(candidate, { recursive: true, force: true });
           }
@@ -480,7 +481,7 @@ function cacheDirectories(settings: OverlayFrameCacheSettings): CacheDirectorySt
         continue;
       }
       try {
-        const stat = fs.statSync(candidate);
+        const stat = fs.statSync(/*turbopackIgnore: true*/ candidate);
         entries.push({ directory: candidate, bytes: directorySize(candidate), mtimeMs: stat.mtimeMs });
       } catch {
         // a concurrent clear removed this entry

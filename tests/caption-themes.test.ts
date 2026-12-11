@@ -12,6 +12,7 @@ import {
   DEFAULT_OVERLAY_STYLE_PRESETS,
 } from "../lib/presets";
 import { selectThemeCaptionData } from "../remotion/caption-themes/data";
+import { accentGradientTextStyle } from "../remotion/caption-themes/vendor/themes/reference-styles";
 import { themeRegistry } from "../remotion/caption-themes/vendor/registry";
 import type { CaptionChunk } from "../remotion/AnimatedWord";
 import { CAPTION_THEME_NAMES } from "../lib/types";
@@ -24,6 +25,15 @@ function chunk(id: string, start: number, text: string): CaptionChunk {
     words: [{ word: text, start, end: start + 0.4 }],
   };
 }
+
+test("accent gradients color only glyphs instead of painting a box behind the text", () => {
+  for (const gradient of ["red", "gold", "purple"] as const) {
+    const style = accentGradientTextStyle(gradient, "#F14B61");
+    assert.equal(style.backgroundClip, "text", `${gradient} clips to glyphs`);
+    assert.equal(style.WebkitBackgroundClip, "text", `${gradient} clips in WebKit`);
+    assert.equal(style.WebkitTextFillColor, "transparent", `${gradient} reveals the gradient`);
+  }
+});
 
 test("shipped Remotion themes are selectable caption themes", () => {
   assert.deepEqual(

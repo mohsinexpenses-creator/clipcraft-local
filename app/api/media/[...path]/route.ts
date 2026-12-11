@@ -26,7 +26,7 @@ const ALLOWED_DIRS = ['uploads', 'generated-clips', 'public'];
 function rootForAllowedDir(dir: string): string {
   if (dir === 'uploads') return path.resolve(getUploadDirValue());
   if (dir === 'generated-clips') return path.resolve(getClipsDirValue());
-  return path.resolve(process.cwd(), dir);
+  return path.resolve(/*turbopackIgnore: true*/ process.cwd(), dir);
 }
 
 function contentTypeFor(fileName: string): string {
@@ -126,11 +126,11 @@ export async function GET(
     }
     absolutePath = resolved;
 
-    if (!fs.existsSync(absolutePath) || !fs.statSync(absolutePath).isFile()) {
+    if (!fs.existsSync(/*turbopackIgnore: true*/ absolutePath) || !fs.statSync(/*turbopackIgnore: true*/ absolutePath).isFile()) {
       return new NextResponse('File not found', { status: 404 });
     }
 
-    const stat = fs.statSync(absolutePath);
+    const stat = fs.statSync(/*turbopackIgnore: true*/ absolutePath);
     const fileSize = stat.size;
     const contentType = contentTypeFor(absolutePath);
     const baseHeaders: Record<string, string> = {

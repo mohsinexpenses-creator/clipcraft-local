@@ -103,9 +103,9 @@ function isDirectoryEntry(parent: string, entry: fs.Dirent): boolean {
 
 function uniqueRoots(current: string): string[] {
   return [...new Set([
-    path.resolve(process.cwd()),
-    path.resolve(os.homedir()),
-    path.resolve(os.tmpdir()),
+    path.resolve(/*turbopackIgnore: true*/ process.cwd()),
+    path.resolve(/*turbopackIgnore: true*/ os.homedir()),
+    path.resolve(/*turbopackIgnore: true*/ os.tmpdir()),
     path.parse(current).root,
   ])];
 }
@@ -115,13 +115,13 @@ export function listFolders(value?: string): FolderBrowserListing {
   const current = existingDirectory(value || process.cwd());
   try {
     const entries = fs
-      .readdirSync(current, { withFileTypes: true })
+      .readdirSync(/*turbopackIgnore: true*/ current, { withFileTypes: true })
       .filter((entry) => isDirectoryEntry(current, entry))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
       .slice(0, MAX_DIRECTORY_ENTRIES)
       .map((entry) => ({
         name: entry.name,
-        path: path.join(current, entry.name),
+        path: path.join(/*turbopackIgnore: true*/ current, entry.name),
         isSymlink: entry.isSymbolicLink(),
       }));
     const parent = path.dirname(current);
@@ -149,7 +149,7 @@ export function createFolder(parent: unknown, name: unknown): FolderBrowserListi
     throw folderError("Folder name cannot contain a path separator.");
   }
 
-  const target = path.join(parentDirectory, trimmed);
+  const target = path.join(/*turbopackIgnore: true*/ parentDirectory, trimmed);
   try {
     fs.mkdirSync(target, { recursive: false });
   } catch (error) {
@@ -158,7 +158,7 @@ export function createFolder(parent: unknown, name: unknown): FolderBrowserListi
       throw folderError("Could not create that folder.", `${target}: ${toErrorMessage(error)}`);
     }
     try {
-      if (!fs.statSync(target).isDirectory()) throw error;
+      if (!fs.statSync(/*turbopackIgnore: true*/ target).isDirectory()) throw error;
     } catch {
       throw folderError("A file already uses that folder name.", target);
     }

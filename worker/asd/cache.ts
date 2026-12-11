@@ -69,7 +69,7 @@ export function getAsdCacheSettings(
   const configuredDirectory = env.ASD_CACHE_DIR?.trim();
   return {
     enabled: !disabled(env.ASD_CACHE_ENABLED),
-    directory: path.resolve(configuredDirectory || path.join(getTempDirValue(), "asd-cache")),
+    directory: path.resolve(/*turbopackIgnore: true*/ configuredDirectory || path.join(getTempDirValue(), "asd-cache")),
     maxBytes: cacheMaxBytes(env),
   };
 }
