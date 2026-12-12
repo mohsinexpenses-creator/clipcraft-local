@@ -264,22 +264,40 @@ test('speaker-focus: a slow drift past the dead zone gives exactly ONE short re-
   assert.equal(plan.cameraPlan!.recentres.length, 1, 'the plan records exactly one re-centre');
 });
 
-test('a silent entrant never pulls the locked camera (no timer cutaways by default)', () => {
+test('a lone face never triggers a listener cutaway', () => {
+  const speaker = panTrack(1, Array.from({ length: 48 }, () => 400), 0.25, 240);
+  const plan = buildSinglePlan(
+    asd([speaker], [{ trackId: 1, t0: 0, t1: 12 }]),
+    1920,
+    1080,
+    0.32,
+    { cutaways: true },
+  );
+
+  assert.equal(plan.cameraPlan!.cutaways.length, 0, 'there is no listener in the frame');
+  assert.equal(plan.camera!.moves.length, 0, 'a single face keeps its framing');
+});
+
+test('a co-visible listener gets a random 2 s cutaway after 5 s, then camera returns to the speaker', () => {
   const speaker = panTrack(1, Array.from({ length: 48 }, () => 400), 0.25, 240);
   const entrant = panTrack(2, Array.from({ length: 32 }, () => 1500), 0.25, 240, 4);
   const plan = buildSinglePlan(
     asd([speaker, entrant], [{ trackId: 1, t0: 0, t1: 12 }]),
     1920,
     1080,
-    0.32
+    0.32,
+    { cutaways: true, speakerHoldSeconds: 5, cutawaySeconds: 2 }
   );
   const path = plan.camera!;
-  assert.equal(path.moves.length, 0, 'nobody left the dead zone, so the frame never moves');
-  assert.ok(path.x0 + plan.cropW / 2 < 800, 'still framed on the speaker');
-  assert.equal(plan.cameraPlan!.cutaways.length, 0, 'SPEAKER_CUTAWAYS defaults to off');
+  const cutaway = plan.cameraPlan!.cutaways[0];
+  assert.ok(cutaway, 'a second co-visible face triggers the cutaway');
+  assert.equal(cutaway.t, 5, 'the first cutaway starts after 5 seconds');
+  assert.equal(cutaway.duration, 2, 'the listener is shown for 2 seconds');
+  assert.equal(cutaway.trackId, 2, 'the camera switches to the listener');
+  assert.ok(path.moves.length >= 2, 'the camera travels to the listener and back');
 });
 
-test('cutaways on: one 2 s listener visit after the 6 s hold, then back to the speaker', () => {
+test('default cutaways repeat after each 5 s speaker interval', () => {
   const speaker = panTrack(1, Array.from({ length: 80 }, () => 400), 0.25, 240);
   const listener = panTrack(2, Array.from({ length: 80 }, () => 1500), 0.25, 240);
   const plan = buildSinglePlan(
@@ -287,13 +305,13 @@ test('cutaways on: one 2 s listener visit after the 6 s hold, then back to the s
     1920,
     1080,
     0.32,
-    { cutaways: true }
+    { cutaways: true, speakerHoldSeconds: 5, cutawaySeconds: 2 }
   );
   const cameraPlan = plan.cameraPlan!;
-  // cadence = 6 s hold + 2 s cutaway = one visit every 8 s (t=6, t=14 in 20 s).
+  // cadence = 5 s hold + 2 s cutaway = visits at t=5 and t=12 in 20 s.
   assert.equal(cameraPlan.cutaways.length, 2, `two cutaways in 20 s (${cameraPlan.cutaways.length})`);
-  assert.equal(cameraPlan.cutaways[0].t, 6, 'after the 6 s speaker hold');
-  assert.equal(cameraPlan.cutaways[1].t, 14, 'and again after the next hold');
+  assert.equal(cameraPlan.cutaways[0].t, 5, 'after the 5 s speaker hold');
+  assert.equal(cameraPlan.cutaways[1].t, 12, 'and again after the next hold');
   assert.equal(cameraPlan.cutaways[0].duration, 2, 'for 2 s');
   assert.equal(cameraPlan.cutaways[0].trackId, 2, 'showing the listener');
   const path = plan.camera!;
@@ -312,7 +330,7 @@ test('cutaways on: a listener that cannot be centred is skipped, with the reason
     1920,
     1080,
     0.32,
-    { cutaways: true }
+    { cutaways: true, speakerHoldSeconds: 5, cutawaySeconds: 2 }
   );
   const cameraPlan = plan.cameraPlan!;
   assert.equal(cameraPlan.cutaways.length, 0, 'nothing usable was found');

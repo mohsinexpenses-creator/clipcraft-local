@@ -580,8 +580,8 @@ function clampNumber(value: number, lo: number, hi: number): number {
  *   SPEAKER_GLIDE_SECONDS=0.55    speaker-change glide
  *   SPEAKER_TURN_GLIDE_SECONDS=0.35  quicker glide for a confirmed turn change
  *   CAMERA_MIN_MOVE_PCT=3.5      ignore target moves below this % of the crop
- *   SPEAKER_CUTAWAYS=off          on = 6 s hold + 2 s listener cutaway
- *   SPEAKER_FOCUS_HOLD_SECONDS=6  SPEAKER_SWITCH_HOLD_SECONDS=2
+ *   SPEAKER_CUTAWAYS=on           off = disable automatic listener cutaways
+ *   SPEAKER_FOCUS_HOLD_SECONDS=5  SPEAKER_SWITCH_HOLD_SECONDS=2
  *   SPEAKER_CUTAWAY_PICK=random|prominent
  *   CAMERA_KEYFRAME_CAP=400       safety cap on planned moves
  *   CAMERA_KEYFRAME_MAX_CHARS=24000  filter-graph size that switches to a script
@@ -637,9 +637,9 @@ export function getSpeakerCameraSettings(
     // A PERCENTAGE of the crop (3.5 = ignore moves smaller than 3.5% of it).
     minMovePct: clampNumber(numberFlag(env.CAMERA_MIN_MOVE_PCT, 3.5), 0, 50) / 100,
     switchMode: switchRaw === "cut" || switchRaw === "instant" ? "cut" : "glide",
-    cutaways: enabledFlag(env.SPEAKER_CUTAWAYS),
+    cutaways: enabledFlag(env.SPEAKER_CUTAWAYS ?? "on"),
     speakerHoldSeconds: clampNumber(
-      numberFlag(env.SPEAKER_FOCUS_HOLD_SECONDS, 6),
+      numberFlag(env.SPEAKER_FOCUS_HOLD_SECONDS, 5),
       1,
       60
     ),

@@ -137,6 +137,9 @@ function asd(
 function plan(asdResult: AsdResult, options: Record<string, unknown> = {}) {
   const single = buildSinglePlan(asdResult, SRC.w, SRC.h, ANCHOR_Y, {
     continuousFollow: false,
+    cutaways: false,
+    speakerHoldSeconds: 5,
+    cutawaySeconds: 2,
     ...options,
   });
   assert.ok(single.camera, 'locked mode always produces a camera path');
@@ -197,11 +200,16 @@ test('the dead zone is 10% of the crop width and 8% of its height (flags change 
   assert.equal(settings.turnGlideSeconds, 0.35);
   assert.equal(settings.minMovePct, 0.035);
   assert.equal(settings.switchMode, 'glide');
-  assert.equal(settings.cutaways, false, 'SPEAKER_CUTAWAYS is off by default');
-  assert.equal(settings.speakerHoldSeconds, 6);
+  assert.equal(settings.cutaways, true, 'listener cutaways are on by default');
+  assert.equal(settings.speakerHoldSeconds, 5);
   assert.equal(settings.cutawaySeconds, 2);
   assert.equal(settings.cutawayPick, 'random');
   assert.equal(settings.maxMoves, 400, 'the keyframe safety cap');
+  assert.equal(
+    getSpeakerCameraSettings({ SPEAKER_CUTAWAYS: 'off' }, SRC.w, SRC.h).cutaways,
+    false,
+    'SPEAKER_CUTAWAYS=off disables listener cutaways',
+  );
 
   const wide = getSpeakerCameraSettings(
     {
@@ -542,16 +550,16 @@ test('a 90 s two-person conversation stays a handful of keyframes', () => {
   );
 });
 
-test('with 10 cutaways every switch still keeps its keyframes (nothing is dropped)', () => {
-  // 82 s of one speaker, a listener on screen throughout: a visit every 8 s
-  // (6 s hold + 2 s cutaway) -> t = 6, 14, … 78.
+test('with 11 default-cadence cutaways every switch keeps its keyframes (nothing is dropped)', () => {
+  // 82 s of one speaker, a listener on screen throughout: a visit every 7 s
+  // (5 s hold + 2 s cutaway) -> t = 5, 12, … 75.
   const speaker = track(1, 82, (t) => ({ cx: 420 + 10 * Math.sin(t), cy: 420 }));
   const listener = track(2, 82, (t) => ({ cx: 1450 + 10 * Math.cos(t), cy: 440 }));
   const single = plan(asd([speaker, listener], [{ trackId: 1, t0: 0, t1: 82 }]), {
     cutaways: true,
   });
   const cameraPlan = single.cameraPlan!;
-  assert.equal(cameraPlan.cutaways.length, 10, `10 listener visits (${cameraPlan.cutaways.length})`);
+  assert.equal(cameraPlan.cutaways.length, 11, `11 listener visits (${cameraPlan.cutaways.length})`);
   // Each visit needs two glides (to the listener, back to the speaker).
   assert.ok(cameraPlan.glides >= 20, `every visit has its glides (${cameraPlan.glides})`);
   assert.equal(cameraPlan.glides, single.camera!.moves.length, 'all of them survive into the path');
@@ -849,7 +857,11 @@ test('[CAMERA-PLAN] cutaways are counted separately from speaker switches', () =
   const previous = process.env.SPEAKER_CUTAWAYS;
   process.env.SPEAKER_CUTAWAYS = 'on';
   try {
-    const single = plan(asd([a, b], [{ trackId: 1, t0: 0, t1: 40 }]));
+    const single = plan(asd([a, b], [{ trackId: 1, t0: 0, t1: 40 }]), {
+      cutaways: true,
+      speakerHoldSeconds: 5,
+      cutawaySeconds: 2,
+    });
     const camera = single.cameraPlan!;
     assert.ok(camera.cutaways.length >= 3, `cutaway cadence restored: ${camera.cutaways.length}`);
     assert.equal(camera.switches.length, 0, 'nobody else speaks, so nothing is a switch');

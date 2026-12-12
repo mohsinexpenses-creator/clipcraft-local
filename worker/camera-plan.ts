@@ -38,8 +38,8 @@
  *                ONE deterministic move to the biggest face on screen (or the
  *                default), then re-locks on the subject's return. A gap under
  *                `gapToleranceSeconds` (0.6 s) is one missed sample: no move.
- *   8. CUTAWAYS (opt-in, `SPEAKER_CUTAWAYS=on`) - hold the speaker
- *                `speakerHoldSeconds` (6 s), then show a listener for
+ *   8. CUTAWAYS (on by default, disabled with `SPEAKER_CUTAWAYS=off`) - hold the speaker
+ *                `speakerHoldSeconds` (5 s), then show a listener for
  *                `cutawaySeconds` (2 s). A listener is only used when it is live
  *                and comparably sized, is detected on screen in >= 80% of the
  *                cutaway, is co-visible with the speaker in the same shot, and
@@ -121,8 +121,8 @@ export interface CameraPlanOptions {
   /** `glide` (default) or `cut` (instant). */
   switchMode?: CameraSwitchMode;
   /**
-   * Listener cutaways. Off by default; `on` restores the old 6 s speaker hold +
-   * 2 s listener cadence.
+  * Listener cutaways. On by default; `off` disables the 5 s speaker hold +
+  * 2 s listener cadence.
    */
   cutaways?: boolean;
   /** Seconds of speaker before each cutaway. Default 6. */
@@ -186,8 +186,8 @@ export const CAMERA_PLAN_DEFAULTS = {
   turnGlideSeconds: 0.35,
   minMovePct: 0.035,
   switchMode: 'glide' as CameraSwitchMode,
-  cutaways: false,
-  speakerHoldSeconds: 6,
+  cutaways: true,
+  speakerHoldSeconds: 5,
   cutawaySeconds: 2,
   cutawayPick: 'random' as CutawayPickMode,
   cutawayMinSizeRatio: 0.45,
