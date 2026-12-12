@@ -171,6 +171,8 @@ export interface CameraPlanOptions {
    * 0 = off (today's behaviour).
    */
   personHoldSeconds?: number;
+  /** Track each detected face sample instead of using the speaker-focus dead zone. */
+  continuousFollow?: boolean;
 }
 
 export const CAMERA_PLAN_DEFAULTS = {
@@ -332,6 +334,7 @@ export interface CameraPlanResolvedOptions {
   gapToleranceSeconds: number;
   durationSeconds: number;
   personHoldSeconds: number;
+  continuousFollow: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -389,6 +392,7 @@ function resolveOptions(options: CameraPlanOptions): CameraPlanResolvedOptions {
       0,
       options.personHoldSeconds ?? CAMERA_PLAN_DEFAULTS.personHoldSeconds,
     ),
+    continuousFollow: options.continuousFollow ?? false,
   };
 }
 
@@ -1557,7 +1561,19 @@ function planTimeline(
 
     // 1-3) The locked camera of this run (dead zone + short re-centres).
     const track = byId.get(run.trackId);
-    const samples = track ? samplesBetween(track, run.t0, run.t1) : [];
+    const samples = track
+      ? opts.continuousFollow
+        ? track.points
+            .filter((point) => point.t >= run.t0 - 1e-6 && point.t <= run.t1 + 1e-6)
+            .map((point) => ({
+                t: point.t,
+                cx: point.cx,
+                cy: point.cy,
+                w: point.w,
+                ...(point.h !== undefined ? { h: point.h } : {}),
+              }))
+        : samplesBetween(track, run.t0, run.t1)
+      : [];
     const runCamera =
       samples.length > 0
         ? buildLockedCamera(samples, {
@@ -1571,6 +1587,7 @@ function planTimeline(
             settleSeconds: opts.settleSeconds,
             anticipationSeconds: 0,
             minMovePx: 4,
+            continuousFollow: opts.continuousFollow,
             maxMoves: Math.max(0, opts.maxMoves - moves.length - cuts.length),
           })
         : null;
@@ -1758,6 +1775,7 @@ function planTimeline(
       y0,
       moves: orderedMoves,
       truncated: moveBudgetHit,
+      ...(opts.continuousFollow ? { interpolation: 'linear' as const } : {}),
       ...(orderedCuts.length > 0 ? { cuts: orderedCuts } : {}),
       ...(holes.length > 0 ? { holes } : {}),
     },

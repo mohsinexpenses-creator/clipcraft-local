@@ -715,6 +715,7 @@ export interface CameraDebugData {
     x0: number;
     y0: number;
     moves: CameraDebugMove[];
+    interpolation?: 'linear' | 'smoothstep';
     cuts: CameraDebugCut[];
   };
   splitCells?: Array<{

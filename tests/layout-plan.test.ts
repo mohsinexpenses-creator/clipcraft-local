@@ -244,7 +244,8 @@ test('speaker-focus: a slow drift past the dead zone gives exactly ONE short re-
     asd([moving], [{ trackId: 1, t0: 0, t1: 30 }]),
     1920,
     1080,
-    0.32
+    0.32,
+    { continuousFollow: false, recentreSeconds: 0.55 }
   );
   const path = plan.camera!;
   assert.equal(plan.cameraMode, 'locked');

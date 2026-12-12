@@ -135,7 +135,10 @@ function asd(
 }
 
 function plan(asdResult: AsdResult, options: Record<string, unknown> = {}) {
-  const single = buildSinglePlan(asdResult, SRC.w, SRC.h, ANCHOR_Y, options);
+  const single = buildSinglePlan(asdResult, SRC.w, SRC.h, ANCHOR_Y, {
+    continuousFollow: false,
+    ...options,
+  });
   assert.ok(single.camera, 'locked mode always produces a camera path');
   return single;
 }
@@ -184,6 +187,8 @@ test('a talking head swaying +/-40px produces ZERO camera motion', () => {
 test('the dead zone is 10% of the crop width and 8% of its height (flags change it)', () => {
   const settings = getSpeakerCameraSettings({}, SRC.w, SRC.h);
   assert.equal(settings.mode, 'locked', 'locked is the default');
+  assert.equal(settings.continuousFollow, true, 'face-follow is enabled by default');
+  assert.equal(settings.anchorY, 0.5, 'the face is centered vertically');
   assert.equal(settings.deadZoneXPct, 0.1);
   assert.equal(settings.deadZoneYPct, 0.08);
   assert.equal(settings.confirmSeconds, 0.9);
@@ -199,12 +204,17 @@ test('the dead zone is 10% of the crop width and 8% of its height (flags change 
   assert.equal(settings.maxMoves, 400, 'the keyframe safety cap');
 
   const wide = getSpeakerCameraSettings(
-    { CAMERA_HOLD_DEADZONE_PCT: '20', CAMERA_HOLD_DEADZONE_Y_PCT: '12' },
+    {
+      CAMERA_CONTINUOUS_FOLLOW: 'off',
+      CAMERA_HOLD_DEADZONE_PCT: '20',
+      CAMERA_HOLD_DEADZONE_Y_PCT: '12',
+    },
     SRC.w,
     SRC.h
   );
   assert.equal(wide.deadZoneXPct, 0.2);
   assert.equal(wide.deadZoneYPct, 0.12);
+  assert.equal(wide.continuousFollow, false, 'the previous locked camera remains available');
 
   // A sway that leaves the default zone no longer moves a 20%-wide zone.
   const head = track(1, 20, (t) => ({ cx: 900 + 40 * Math.sin(2 * Math.PI * 0.1 * t), cy: 420 }));
@@ -224,7 +234,9 @@ test('the dead zone is 10% of the crop width and 8% of its height (flags change 
 test('a slow drift beyond the dead zone is exactly ONE ease-in recentre, never a follow', () => {
   // 90 px over 6 s, then still (a talker sliding back into the chair arm).
   const drifting = track(1, 30, (t) => ({ cx: 400 + Math.min(90, t * 15), cy: 420 }));
-  const single = plan(asd([drifting], [{ trackId: 1, t0: 0, t1: 30 }]));
+  const single = plan(asd([drifting], [{ trackId: 1, t0: 0, t1: 30 }]), {
+    recentreSeconds: 0.55,
+  });
   const moves = single.camera!.moves;
   assert.equal(moves.length, 1, `one re-centre (got ${moves.length})`);
   assert.equal(moves[0].duration, 0.55, 'one fixed, eased glide the viewer can follow');

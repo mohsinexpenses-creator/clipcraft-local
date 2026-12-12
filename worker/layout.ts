@@ -568,7 +568,8 @@ function clampNumber(value: number, lo: number, hi: number): number {
  * Resolve the speaker-camera flags. Read once per plan so a render never mixes
  * two settings, and exported so the values are unit-testable.
  *
- *   CAMERA_MODE=locked            (legacy = the previous continuous follow)
+ *   CAMERA_MODE=locked            (legacy = the previous interpolated pan)
+ *   CAMERA_CONTINUOUS_FOLLOW=on   continuously centre each detected face sample
  *   CAMERA_HOLD_DEADZONE_PCT=10   % of the crop WIDTH the face may sway
  *   CAMERA_HOLD_DEADZONE_Y_PCT=8  % of the crop HEIGHT
  *   CAMERA_HOLD_CONFIRM_SECONDS=0.9   how long the face must stay out
@@ -594,12 +595,16 @@ export function getSpeakerCameraSettings(
   const { w: cropW, h: cropH } = largest916Window(srcW, srcH);
   const switchRaw = env.CAMERA_SWITCH_MODE?.trim().toLowerCase();
   const pickRaw = env.SPEAKER_CUTAWAY_PICK?.trim().toLowerCase();
+  const continuousFollow = !/^(0|false|no|off)$/i.test(
+    env.CAMERA_CONTINUOUS_FOLLOW?.trim() ?? "on",
+  );
   return {
     srcW,
     srcH,
     cropW,
     cropH,
-    anchorY: SPEAKER_FACE_ANCHOR_Y,
+    anchorY: continuousFollow ? 0.5 : SPEAKER_FACE_ANCHOR_Y,
+    continuousFollow,
     cuts: [],
     mode: /^legacy$/i.test(env.CAMERA_MODE?.trim() ?? "") ? "legacy" : "locked",
     settleSeconds: clampNumber(numberFlag(env.CAMERA_SETTLE_SECONDS, 1), 0.2, 3),
@@ -905,10 +910,10 @@ export function buildLayoutPlan(
 /**
  * Speaker-focus plan.
  *
- * `CAMERA_MODE=locked` (default): an EVENT-BASED camera (worker/camera-plan.ts) -
- * one anchor per speaker run and source shot, a 10%x8% face dead zone, one 0.35 s
- * re-centre per real departure, 0.1 s speaker switches and hard switches at
- * source cuts. `CAMERA_MODE=legacy` keeps the previous continuous follow.
+ * `CAMERA_MODE=locked` (default): the speaker planner in worker/camera-plan.ts,
+ * with sampled face following enabled by default. Set `CAMERA_CONTINUOUS_FOLLOW=off`
+ * to restore its event-based dead-zone/re-centre behavior. `CAMERA_MODE=legacy`
+ * keeps the previous interpolated pan path.
  *
  * `anchorY 0.5 + static-y points` is the legacy behaviour.
  */
@@ -931,7 +936,9 @@ export function buildSinglePlan(
     srcH,
     cropW,
     cropH,
-    anchorY: faceAnchorY,
+    anchorY: (cameraSettings.continuousFollow ?? getSpeakerCameraSettings(process.env, srcW, srcH).continuousFollow)
+      ? 0.5
+      : faceAnchorY,
     // Explicit cut times win; otherwise use the ones the ASD shot probe found.
     cuts: cameraSettings.cuts && cameraSettings.cuts.length > 0
       ? cameraSettings.cuts
@@ -1225,7 +1232,8 @@ export function zonesBetween(
 export function buildGlideExpression(
   start: number,
   moves: Array<{ t: number; duration: number; pos: number }>,
-  maxPos: number
+  maxPos: number,
+  interpolation: 'linear' | 'smoothstep' = 'smoothstep',
 ): string {
   if (maxPos <= 0) return '0';
   const terms: string[] = [];
@@ -1235,11 +1243,20 @@ export function buildGlideExpression(
     prev = move.pos;
     if (Math.abs(delta) < 0.05) continue;
     const u = `clip((${tMinus(move.t)})/${Math.max(0.05, move.duration).toFixed(3)},0,1)`;
-    terms.push(`(${delta.toFixed(2)})*(3-2*${u})*pow(${u},2)`);
+    terms.push(
+      interpolation === 'linear'
+        ? `(${delta.toFixed(2)})*${u}`
+        : `(${delta.toFixed(2)})*(3-2*${u})*pow(${u},2)`,
+    );
   }
   const base = Math.max(0, Math.min(start, maxPos)).toFixed(1);
   if (terms.length === 0) return base;
-  return `min(max(${base}+${terms.join('+')},0),${maxPos})`;
+  const sum = (items: string[]): string => {
+    if (items.length === 1) return items[0];
+    const midpoint = Math.floor(items.length / 2);
+    return `(${sum(items.slice(0, midpoint))}+${sum(items.slice(midpoint))})`;
+  };
+  return `min(max(${base}+${sum(terms)},0),${maxPos})`;
 }
 
 /**
@@ -1260,9 +1277,10 @@ export function buildCutAwareGlideExpression(
   start: number,
   moves: Array<{ t: number; duration: number; pos: number }>,
   maxPos: number,
-  cuts: Array<{ t: number; pos: number }>
+  cuts: Array<{ t: number; pos: number }>,
+  interpolation: 'linear' | 'smoothstep' = 'smoothstep',
 ): string {
-  if (cuts.length === 0) return buildGlideExpression(start, moves, maxPos);
+  if (cuts.length === 0) return buildGlideExpression(start, moves, maxPos, interpolation);
   const boundaries = [...cuts].sort((a, b) => a.t - b.t);
 
   const shotStart = (index: number): number => (index === 0 ? start : boundaries[index - 1].pos);
@@ -1281,7 +1299,7 @@ export function buildCutAwareGlideExpression(
       duration: move.duration,
       pos: move.pos,
     }));
-    segments.push(buildGlideExpression(shotStart(index), shifted, maxPos));
+    segments.push(buildGlideExpression(shotStart(index), shifted, maxPos, interpolation));
   }
 
   const terms: string[] = [segments[0]];
@@ -1342,13 +1360,15 @@ export function cameraExpressions(
       start.x,
       moves.map((m) => ({ t: m.t - timeOffset, duration: m.duration, pos: m.x })),
       Math.max(0, srcW - cropW),
-      cuts.map((c) => ({ t: c.t - timeOffset, pos: c.x }))
+      cuts.map((c) => ({ t: c.t - timeOffset, pos: c.x })),
+      camera.interpolation,
     ),
     y: buildCutAwareGlideExpression(
       start.y,
       moves.map((m) => ({ t: m.t - timeOffset, duration: m.duration, pos: m.y })),
       Math.max(0, srcH - cropH),
-      cuts.map((c) => ({ t: c.t - timeOffset, pos: c.y }))
+      cuts.map((c) => ({ t: c.t - timeOffset, pos: c.y })),
+      camera.interpolation,
     ),
   };
 }
@@ -1561,6 +1581,7 @@ export function sliceCameraPath(camera: CameraPath, timeOffset: number, windowSe
     y0: start.y,
     moves,
     truncated: camera.truncated,
+    ...(camera.interpolation ? { interpolation: camera.interpolation } : {}),
     ...(cuts.length > 0 ? { cuts } : {}),
   };
 }

@@ -902,6 +902,9 @@ export async function processClipJob(
               x: move.x,
               y: move.y,
             })),
+            ...(debugCamera.interpolation
+              ? { interpolation: debugCamera.interpolation }
+              : {}),
             cuts: (debugCamera.cuts ?? []).map((cut) => ({
               t: cut.t,
               x: cut.x,

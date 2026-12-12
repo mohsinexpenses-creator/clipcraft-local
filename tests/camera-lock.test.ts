@@ -69,6 +69,79 @@ test('nodding, swaying and gesturing inside the frame never move the camera', ()
   assert.equal(path.moves.length, 0, 'the head never left the safe zone, so the frame never moved');
 });
 
+test('continuous follow recentres the crop on small sustained face movements', () => {
+  const samples = trace((t) => ({ cx: 900 + t * 80, cy: 400 + t * 40 }), 2, 4);
+  const path = buildLockedCamera(samples, { ...PARAMS, continuousFollow: true });
+
+  assert.ok(path.moves.length >= 5, `each tracked movement updates the path: ${path.moves.length}`);
+  assert.ok(path.moves[path.moves.length - 1].x > path.x0 + 80, 'the crop follows a small steady drift');
+  const centered = cameraPositionAt(path, 1.5);
+  assert.ok(Math.abs(centered.x + PARAMS.cropW / 2 - 1020) < 25, `face is centered: ${centered.x}`);
+});
+
+test('continuous follow uses compact linear interpolation between face samples', () => {
+  const samples = trace((t) => ({ cx: 900 + t * 80, cy: 400 }), 3, 8);
+  const path = buildLockedCamera(samples, { ...PARAMS, continuousFollow: true });
+  const move = path.moves[0];
+
+  assert.equal(path.interpolation, 'linear');
+  assert.ok(move);
+  const halfway = cameraPositionAt(path, move.t + move.duration / 2);
+  assert.ok(Math.abs(halfway.x - (path.x0 + move.x) / 2) < 0.01, 'path timing is linear');
+
+  const expressions = cameraExpressions(
+    path,
+    PARAMS.srcW,
+    PARAMS.srcH,
+    PARAMS.cropW,
+    PARAMS.cropH,
+  );
+  const smoothExpression = buildGlideExpression(
+    path.x0,
+    path.moves.map((item) => ({ t: item.t, duration: item.duration, pos: item.x })),
+    PARAMS.srcW - PARAMS.cropW,
+  );
+  assert.ok(expressions.x.length < smoothExpression.length, 'linear expression uses fewer FFmpeg characters');
+  for (const t of [0, move.t + move.duration / 2, 1.25, 2.5]) {
+    assert.ok(
+      Math.abs(evalFfmpegExpr(expressions.x, t) - cameraPositionAt(path, t).x) < 0.2,
+      `FFmpeg expression matches the linear path at t=${t}`,
+    );
+  }
+});
+
+test('long sampled camera paths use balanced sums that match path timing', () => {
+  const moves = Array.from({ length: 270 }, (_, index) => ({
+    t: index * 0.17,
+    duration: 0.17,
+    x: 500 + index * 0.5,
+    y: 0,
+  }));
+  const path = {
+    x0: 500,
+    y0: 0,
+    moves,
+    cuts: [],
+    truncated: false,
+    interpolation: 'linear' as const,
+  };
+  const expression = cameraExpressions(
+    path,
+    PARAMS.srcW,
+    PARAMS.srcH,
+    PARAMS.cropW,
+    PARAMS.cropH,
+  ).x;
+
+  assert.ok(expression.length < 12_000, `compact expression (${expression.length} chars)`);
+  for (const t of [0.085, 8.5, 22.95, 45.73]) {
+    assert.ok(
+      Math.abs(evalFfmpegExpr(expression, t) - cameraPositionAt(path, t).x) < 0.2,
+      `balanced expression matches the camera at t=${t}`,
+    );
+  }
+});
+
 test('the lock is taken from the FIRST second, not from the whole clip', () => {
   // 500 for the first 3s, then a small move to 640 that still fits inside the window.
   const samples = trace((t) => ({ cx: t < 3 ? 500 : 640, cy: 400 }), 20);

@@ -80,7 +80,10 @@ function asd(tracks: Track[], segments: Array<{ trackId: number | null; t0: numb
 }
 
 function plan(asdResult: AsdResult, options: Record<string, unknown> = {}, anchorY = ANCHOR_Y) {
-  const single = buildSinglePlan(asdResult, SRC.w, SRC.h, anchorY, options);
+  const single = buildSinglePlan(asdResult, SRC.w, SRC.h, anchorY, {
+    continuousFollow: false,
+    ...options,
+  });
   assert.ok(single.camera, 'locked mode always produces a camera path');
   return single;
 }
@@ -166,6 +169,28 @@ test('a target too close to the current framing is not a camera event', () => {
     {},
   );
   assert.equal(single.camera!.moves.length, 0, JSON.stringify(single.camera!.moves));
+});
+
+test('continuous follow tracks modest movement and centers the face in the crop', () => {
+  const speaker = track(1, 8, (t) => ({ cx: 500 + t * 20, cy: 400 + t * 12 }));
+  const single = buildSinglePlan(
+    asd([speaker], [{ trackId: 1, t0: 0, t1: 8 }]),
+    SRC.w,
+    SRC.h,
+    ANCHOR_Y,
+  );
+
+  assert.ok(single.camera!.moves.length > 10, 'sampled movement is preserved');
+  assert.equal(single.camera!.interpolation, 'linear', 'the speaker plan preserves sampled-path interpolation');
+  assert.equal(single.faceAnchorY, 0.5, 'follow mode vertically centers the face');
+  const position = positionAtPath(single.camera!, 4);
+  assert.ok(Math.abs(position.x + single.cropW / 2 - 580) < 20, 'horizontal face center follows the crop center');
+  assert.ok(position.y >= 0, 'vertical crop remains inside the source bounds');
+  const verticalFaceFraction = (448 - position.y) / single.cropH;
+  assert.ok(
+    verticalFaceFraction > 0.35 && verticalFaceFraction < 0.65,
+    `the face remains in the central vertical area (${verticalFaceFraction})`,
+  );
 });
 
 test('the minimum-move threshold is configurable and resolution aware', () => {

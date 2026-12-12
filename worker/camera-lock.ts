@@ -7,7 +7,8 @@
  * "the frame is trying to keep the face in the centre". A podcast wide shot has a
  * perfectly static background, so ANY window movement is visible.
  *
- * The camera here behaves like a tripod instead:
+ * The default locked policy behaves like a tripod; `continuousFollow` is the
+ * sampled-follow alternative used by speaker-focus renders:
  *
  *   1. LOCK  - the window is placed on the person's median position during the
  *              first second they are seen, and then does not move at all.
@@ -85,6 +86,8 @@ export interface CameraPath {
   y0: number;
   /** Sorted, non-overlapping glides. Empty = the window never moves. */
   moves: CameraMove[];
+  /** Interpolation used between adjacent sampled positions. Defaults to smoothstep. */
+  interpolation?: 'linear' | 'smoothstep';
   /** True when more re-centres were needed than `maxMoves` allows (the rest were held). */
   truncated: boolean;
   /**
@@ -177,6 +180,8 @@ export interface CameraParams {
   anticipationSeconds?: number;
   /** A re-centre shorter than this is skipped (already as close as the frame allows). Default 12. */
   minMovePx?: number;
+  /** Follow each detected face position instead of waiting for a dead-zone exit. */
+  continuousFollow?: boolean;
   /**
    * Source shot cuts (clip-relative seconds, the first frame after the cut). The
    * window is already on the new shot's anchor at each one - no glide may cross
@@ -248,6 +253,19 @@ export function filterSamples(samples: CameraSample[]): CameraSample[] {
   const cy = medianFilter(sorted.map((s) => s.cy), 2);
   const w = medianFilter(sorted.map((s) => s.w), 2);
   return sorted.map((s, i) => ({ t: s.t, cx: cx[i], cy: cy[i], w: w[i] }));
+}
+
+/** Follow mode uses only a 3-detection median so real movement is not averaged away. */
+function filterFollowSamples(samples: CameraSample[]): CameraSample[] {
+  const sorted = [...samples].sort((a, b) => a.t - b.t);
+  return sorted.map((sample, index) => {
+    const neighborhood = sorted.slice(Math.max(0, index - 1), Math.min(sorted.length, index + 2));
+    return {
+      ...sample,
+      cx: median(neighborhood.map((point) => point.cx)),
+      cy: median(neighborhood.map((point) => point.cy)),
+    };
+  });
 }
 
 /** Window position (top-left) that puts the face centre at the anchor, clamped inside the frame. */
@@ -411,7 +429,7 @@ export function headInsideSafeZone(
  * `samples` are that person's detections (any order). Returns where the window
  * starts and the (usually empty) list of glides that re-centre them.
  *
- * Two dead-zone behaviours, both "tripod, not stalker-cam":
+ * Three behaviors:
  *
  *  - `head` (default, split panes): the window holds while the whole head is
  *    inside the window minus `marginFraction`; it glides - distance-dependent
@@ -422,6 +440,8 @@ export function headInsideSafeZone(
  *    the window; when the centre has been outside that box for `confirmSeconds`
  *    it does ONE eased `recentreSeconds` glide to the median of the last
  *    `recentreLookbackSeconds` of detections, with no look-ahead.
+ *  - `continuousFollow`: each lightly filtered detection moves the crop toward
+ *    the face centre over the next sample interval.
  *
  * `params.cuts` are source shot cuts: the window is already on the new anchor at
  * the exact cut time (a hard switch, never a glide across two shots).
@@ -438,10 +458,31 @@ export function buildLockedCamera(samples: CameraSample[], params: CameraParams)
   const maxX = Math.max(0, params.srcW - params.cropW);
   const maxY = Math.max(0, params.srcH - params.cropH);
 
-  const pts = filterSamples(samples);
+  const pts = params.continuousFollow ? filterFollowSamples(samples) : filterSamples(samples);
   if (pts.length === 0) {
     // Nothing to follow: a centred, static window (callers never plan this on purpose).
     return { x0: maxX / 2, y0: maxY / 2, moves: [], truncated: false };
+  }
+
+  if (params.continuousFollow) {
+    const first = pts[0];
+    const start = windowFor(first.cx, first.cy, params);
+    const moves: CameraMove[] = [];
+    for (let index = 1; index < pts.length; index += 1) {
+      const previous = pts[index - 1];
+      const current = pts[index];
+      const target = windowFor(current.cx, current.cy, params);
+      const duration = Math.max(0.05, Math.min(0.25, current.t - previous.t));
+      const previousTarget = moves.at(-1) ?? { x: start.x, y: start.y };
+      if (Math.abs(target.x - previousTarget.x) < 0.5 && Math.abs(target.y - previousTarget.y) < 0.5) {
+        continue;
+      }
+      if (moves.length >= maxMoves) {
+          return { x0: start.x, y0: start.y, moves, truncated: true, interpolation: 'linear' };
+      }
+      moves.push({ t: previous.t, duration, x: target.x, y: target.y });
+    }
+      return { x0: start.x, y0: start.y, moves, truncated: false, interpolation: 'linear' };
   }
 
   const medianWindow = (group: CameraSample[]): { x: number; y: number } =>
@@ -704,7 +745,7 @@ export function faceCentreInsideDeadZone(
  * expression's `if(lt(t,T),…)`.
  */
 export function cameraPositionAt(
-  path: Pick<CameraPath, 'x0' | 'y0' | 'moves' | 'cuts'>,
+  path: Pick<CameraPath, 'x0' | 'y0' | 'moves' | 'cuts' | 'interpolation'>,
   t: number,
 ): { x: number; y: number } {
   let position = { x: path.x0, y: path.y0 };
@@ -720,7 +761,8 @@ export function cameraPositionAt(
   ].sort((a, b) => a.t - b.t || (a.kind === 'cut' ? -1 : 1));
 
   const positionDuringMove = (move: NonNullable<typeof activeMove>, at: number) => {
-    const progress = smoothstep((at - move.t) / move.duration);
+    const rawProgress = Math.min(1, Math.max(0, (at - move.t) / move.duration));
+    const progress = path.interpolation === 'linear' ? rawProgress : smoothstep(rawProgress);
     return {
       x: move.from.x + (move.to.x - move.from.x) * progress,
       y: move.from.y + (move.to.y - move.from.y) * progress,
